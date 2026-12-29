@@ -14,6 +14,16 @@
   const deliveriesEl = document.getElementById("deliveriesValue");
   const statusEl = document.getElementById("statusText");
 
+  const shipInfoPanel = document.getElementById("shipInfoPanel");
+  const shipInfoColor = document.getElementById("shipInfoColor");
+  const shipInfoTitle = document.getElementById("shipInfoTitle");
+  const shipInfoType = document.getElementById("shipInfoType");
+  const shipInfoStatus = document.getElementById("shipInfoStatus");
+  const shipInfoSpeed = document.getElementById("shipInfoSpeed");
+  const shipInfoFuel = document.getElementById("shipInfoFuel");
+  const shipInfoFuelFill = document.getElementById("shipInfoFuelFill");
+  const shipInfoCargo = document.getElementById("shipInfoCargo");
+
   const mainMenu = document.getElementById("mainMenu");
   const instructionsOverlay = document.getElementById("instructionsOverlay");
   const pauseOverlay = document.getElementById("pauseOverlay");
@@ -117,6 +127,7 @@
     deliveries: 0,
     selectedTruckId: null,
     hoveredHubId: null,
+    hoveredShipId: null,
     orderTimer: 0,
     hubs: [],
     roads: [],
@@ -240,6 +251,12 @@
   }
 
   function createShip(id, x, y, color, shipType, speed) {
+    const meta = {
+      container: { typeLabel: "Container Ship", cargoName: "Containers", cap: 4 },
+      tanker: { typeLabel: "Tanker Ship", cargoName: "Fuel Drums", cap: 3 },
+      express: { typeLabel: "Express Transport", cargoName: "Priority Crates", cap: 2 },
+    }[shipType];
+
     return {
       id,
       x,
@@ -250,6 +267,11 @@
       speed,
       color,
       shipType, // "container" | "tanker" | "express"
+      typeLabel: meta.typeLabel,
+      fuel: 100,
+      cargoName: meta.cargoName,
+      cargoCapacity: meta.cap,
+      cargoLoad: 0,
       status: "idle", // "idle" | "toHub" | "returning"
       targetHubId: null,
     };
@@ -285,8 +307,34 @@
     return `${m}:${s}`;
   }
 
+  function updateShipInfoPanel() {
+    const ship = state.trucks.find((s) => s.id === state.selectedTruckId);
+    if (!ship || state.screen !== "playing") {
+      shipInfoPanel.classList.add("hidden");
+      return;
+    }
+
+    const fuelPct = Math.max(0, Math.min(100, Math.round(ship.fuel)));
+    shipInfoPanel.classList.remove("hidden");
+    shipInfoColor.style.background = ship.color;
+    shipInfoColor.style.boxShadow = `0 0 10px ${ship.color}`;
+    shipInfoTitle.textContent = ship.id;
+    shipInfoType.textContent = ship.typeLabel;
+    shipInfoStatus.textContent =
+      ship.status === "idle" ? "Docked" : ship.status === "toHub" ? "En Route" : "Returning";
+    shipInfoSpeed.textContent = `${ship.speed} kn`;
+    shipInfoFuel.textContent = `${fuelPct}%`;
+    shipInfoFuelFill.style.width = `${fuelPct}%`;
+    shipInfoFuelFill.classList.toggle("low", fuelPct <= 25);
+    shipInfoFuelFill.classList.toggle("mid", fuelPct > 25 && fuelPct <= 55);
+    shipInfoCargo.textContent = `${ship.cargoName} (${ship.cargoLoad}/${ship.cargoCapacity})`;
+  }
+
   function updateHud() {
-    const fuelPct = Math.max(0, Math.min(100, Math.round(state.fuel)));
+    const avgFuel = state.trucks.length
+      ? state.trucks.reduce((sum, s) => sum + s.fuel, 0) / state.trucks.length
+      : 0;
+    const fuelPct = Math.max(0, Math.min(100, Math.round(avgFuel)));
 
     levelEl.textContent = `${state.level}`;
     timerEl.textContent = formatTimer(state.timeLeft);
@@ -297,6 +345,8 @@
     livesEl.textContent = `${"♥".repeat(Math.max(0, state.lives))}${"♡".repeat(Math.max(0, 3 - state.lives))}`;
     creditsEl.textContent = `${state.credits}`;
     deliveriesEl.textContent = `${state.deliveries}`;
+
+    updateShipInfoPanel();
   }
 
   function resizeCanvas() {
@@ -432,12 +482,13 @@
       return;
     }
 
-    // Fuel consumption when ships are sailing, refuel smoothly when docked
-    const activeShips = state.trucks.filter((t) => t.status !== "idle").length;
-    if (activeShips > 0) {
-      state.fuel = Math.max(0, state.fuel - activeShips * 2.2 * dt);
-    } else {
-      state.fuel = Math.min(100, state.fuel + 10 * dt);
+    // Per-ship fuel consumption when sailing, refuel smoothly when docked
+    for (const ship of state.trucks) {
+      if (ship.status !== "idle") {
+        ship.fuel = Math.max(0, ship.fuel - 3.4 * dt);
+      } else {
+        ship.fuel = Math.min(100, ship.fuel + 12 * dt);
+      }
     }
 
     state.orderTimer -= dt;
@@ -478,6 +529,7 @@
         }
         const arrived = moveToward(truck, target.x, target.y, truck.speed * dt);
         if (arrived) {
+          truck.cargoLoad = 0;
           if (target.order) {
             const reward = target.order.reward;
             state.credits += reward;
@@ -1034,6 +1086,15 @@
 
   function handlePointerMove(e) {
     const pt = screenToWorld(e.clientX, e.clientY);
+    let hoveredShip = null;
+    for (const ship of state.trucks) {
+      if (dist(pt.x, pt.y, ship.x, ship.y) <= 26) {
+        hoveredShip = ship.id;
+        break;
+      }
+    }
+    state.hoveredShipId = hoveredShip;
+
     let hovered = null;
     for (const hub of state.hubs) {
       if (hub.type === "hub" && dist(pt.x, pt.y, hub.x, hub.y) <= hub.radius + 10) {
@@ -1048,24 +1109,31 @@
     if (state.screen !== "playing" || state.paused) return;
     const pt = screenToWorld(e.clientX, e.clientY);
 
-    for (const truck of state.trucks) {
-      if (truck.status === "idle" && dist(pt.x, pt.y, truck.x, truck.y) <= 24) {
-        state.selectedTruckId = truck.id;
-        setStatus(`${truck.id} selected — click a hub to dispatch.`);
+    // Allow selecting any ship with the mouse to inspect its speed, fuel, and cargo
+    for (const ship of state.trucks) {
+      if (dist(pt.x, pt.y, ship.x, ship.y) <= 26) {
+        state.selectedTruckId = ship.id;
+        if (ship.status === "idle") {
+          setStatus(`${ship.id} (${ship.typeLabel}) selected — click a port to dispatch.`);
+        } else {
+          setStatus(`${ship.id} (${ship.typeLabel}) is currently sailing.`);
+        }
+        updateShipInfoPanel();
         playTone(440, 0.06, "sine", 0.05);
         return;
       }
     }
 
     if (state.selectedTruckId) {
-      const truck = state.trucks.find((t) => t.id === state.selectedTruckId);
+      const ship = state.trucks.find((t) => t.id === state.selectedTruckId);
       for (const hub of state.hubs) {
         if (hub.type === "hub" && dist(pt.x, pt.y, hub.x, hub.y) <= hub.radius + 10) {
-          if (truck && truck.status === "idle") {
-            truck.targetHubId = hub.id;
-            truck.status = "toHub";
-            state.selectedTruckId = null;
-            setStatus(`${truck.id} dispatched to ${hub.name}.`);
+          if (ship && ship.status === "idle") {
+            ship.targetHubId = hub.id;
+            ship.cargoLoad = ship.cargoCapacity;
+            ship.status = "toHub";
+            setStatus(`${ship.id} dispatched to ${hub.name}.`);
+            updateShipInfoPanel();
             playTone(580, 0.09, "triangle", 0.05);
           }
           return;
@@ -1073,7 +1141,8 @@
       }
 
       state.selectedTruckId = null;
-      setStatus("Select a truck to dispatch.");
+      updateShipInfoPanel();
+      setStatus("Select a ship to dispatch.");
     }
   }
 

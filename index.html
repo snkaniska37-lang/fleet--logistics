@@ -54,6 +54,33 @@
     <main class="stage">
       <canvas id="gameCanvas" aria-label="Fleet Logistics game canvas"></canvas>
 
+      <!-- Selected Ship Info Panel -->
+      <aside id="shipInfoPanel" class="ship-info hidden" aria-label="Selected ship details">
+        <div class="ship-info-header">
+          <span class="ship-info-dot" id="shipInfoColor"></span>
+          <div>
+            <h3 id="shipInfoTitle">C-1</h3>
+            <span class="ship-info-type" id="shipInfoType">Container Ship</span>
+          </div>
+          <span class="ship-info-status" id="shipInfoStatus">Idle</span>
+        </div>
+        <div class="ship-info-row">
+          <span class="label">Speed</span>
+          <span class="value" id="shipInfoSpeed">205 kn</span>
+        </div>
+        <div class="ship-info-row">
+          <span class="label">Fuel</span>
+          <span class="value" id="shipInfoFuel">100%</span>
+        </div>
+        <div class="fuel-bar ship-fuel-bar">
+          <div class="fuel-fill" id="shipInfoFuelFill"></div>
+        </div>
+        <div class="ship-info-row">
+          <span class="label">Cargo</span>
+          <span class="value" id="shipInfoCargo">Ready</span>
+        </div>
+      </aside>
+
       <!-- Naval Main Menu -->
       <section id="mainMenu" class="overlay menu-overlay" aria-label="Main menu">
         <canvas id="oceanCanvas" class="ocean-bg" aria-hidden="true"></canvas>

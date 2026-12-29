@@ -180,6 +180,94 @@ body {
   cursor: pointer;
 }
 
+.ship-info {
+  position: absolute;
+  left: 18px;
+  bottom: 18px;
+  width: 248px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: linear-gradient(180deg, rgba(10, 27, 48, 0.92) 0%, rgba(5, 16, 30, 0.95) 100%);
+  border: 1px solid rgba(125, 211, 252, 0.34);
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(8px);
+  z-index: 6;
+  pointer-events: none;
+}
+
+.ship-info.hidden {
+  display: none;
+}
+
+.ship-info-header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid rgba(125, 211, 252, 0.16);
+}
+
+.ship-info-dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 10px rgba(245, 176, 65, 0.6);
+  flex-shrink: 0;
+}
+
+.ship-info-header h3 {
+  font-size: 0.98rem;
+  line-height: 1.1;
+  color: #f8fafc;
+}
+
+.ship-info-type {
+  font-size: 0.72rem;
+  color: var(--muted);
+}
+
+.ship-info-status {
+  margin-left: auto;
+  font-size: 0.68rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  padding: 2px 7px;
+  border-radius: 999px;
+  color: #7dd3fc;
+  background: rgba(56, 189, 248, 0.14);
+  border: 1px solid rgba(56, 189, 248, 0.3);
+}
+
+.ship-info-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 0.82rem;
+  margin-top: 6px;
+}
+
+.ship-info-row .label {
+  color: var(--muted);
+  text-transform: uppercase;
+  font-size: 0.7rem;
+  letter-spacing: 0.06em;
+}
+
+.ship-info-row .value {
+  color: #f0f9ff;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.ship-fuel-bar {
+  height: 7px;
+  margin-top: 4px;
+  margin-bottom: 4px;
+}
+
 .overlay {
   position: absolute;
   inset: 0;
