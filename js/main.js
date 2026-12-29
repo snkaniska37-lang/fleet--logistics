@@ -138,6 +138,10 @@
     restrictedZones: [],
     obstacles: [],
     crossingShips: [],
+    fuelStations: [],
+    blockedRouteIndex: -1,
+    routeTimer: 12,
+    demandTimer: 9,
     warningFlash: 0,
   };
 
@@ -283,10 +287,21 @@
         { x: 260, y: 420, angle: 0, speed: 95, dir: 1, minX: 160, maxX: 980, yBase: 420 },
         { x: 880, y: 185, angle: Math.PI, speed: 105, dir: -1, minX: 240, maxX: 980, yBase: 185 },
       ];
+
+      // Fuel stations for mid-voyage refueling
+      state.fuelStations = [
+        { x: 350, y: 315, name: "Fuel Buoy W" },
+        { x: 830, y: 335, name: "Fuel Buoy E" },
+      ];
+      state.blockedRouteIndex = 5;
+      state.routeTimer = 14;
+      state.demandTimer = 9;
     } else {
       state.restrictedZones = [];
       state.obstacles = [];
       state.crossingShips = [];
+      state.fuelStations = [];
+      state.blockedRouteIndex = -1;
       // Level 1: Easy Harbour Mission — 2 ships, 2 ports, 180s, 3 lives
       state.timeLeft = 180;
       state.lives = 3;
@@ -666,6 +681,42 @@
       state.warningFlash = Math.max(0, state.warningFlash - dt * 1.8);
     }
 
+    // Level 2 dynamic port demands & route restrictions
+    if (state.isStormy && state.roads.length > 0) {
+      state.routeTimer -= dt;
+      if (state.routeTimer <= 0) {
+        state.blockedRouteIndex = Math.floor(Math.random() * state.roads.length);
+        state.routeTimer = 14;
+      }
+
+      state.demandTimer -= dt;
+      if (state.demandTimer <= 0) {
+        const activePorts = state.hubs.filter((h) => h.type === "hub" && h.order);
+        if (activePorts.length > 0) {
+          const surge = activePorts[Math.floor(Math.random() * activePorts.length)];
+          surge.order.reward += 60;
+          state.popups.push({
+            x: surge.x,
+            y: surge.y - 44,
+            text: "HIGH DEMAND +60",
+            color: "#fbbf24",
+            life: 1.4,
+          });
+        }
+        state.demandTimer = 9;
+      }
+    }
+
+    // Auto-refuel ships passing near fuel stations
+    for (const ship of state.trucks) {
+      if (ship.status === "idle") continue;
+      for (const st of state.fuelStations) {
+        if (dist(ship.x, ship.y, st.x, st.y) <= 44 && ship.fuel < 100) {
+          ship.fuel = Math.min(100, ship.fuel + 30 * dt);
+        }
+      }
+    }
+
     // Update moving obstacles & crossing NPC ships
     for (const obs of state.obstacles) {
       obs.x += obs.vx * dt;
@@ -775,6 +826,25 @@
   }
 
   function drawHazards() {
+    // Fuel stations
+    for (const st of state.fuelStations) {
+      ctx.save();
+      ctx.translate(st.x, st.y);
+      ctx.fillStyle = "rgba(34, 197, 94, 0.16)";
+      ctx.strokeStyle = "#22c55e";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, 0, 20, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = "#dcfce7";
+      ctx.font = "800 12px Segoe UI, system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText("FUEL", 0, 4);
+      ctx.restore();
+    }
+
     // Restricted zones
     for (const z of state.restrictedZones) {
       const pulse = 0.22 + 0.08 * Math.sin(mapTime * 4);
@@ -1050,7 +1120,8 @@
 
   function drawRoads() {
     ctx.lineCap = "round";
-    for (const [aId, bId] of state.roads) {
+    for (const road of state.roads) {
+      const [aId, bId] = road;
       const a = getHub(aId);
       const b = getHub(bId);
       if (!a || !b) continue;
@@ -1063,9 +1134,14 @@
       ctx.lineTo(b.x, b.y);
       ctx.stroke();
 
-      // Dashed shipping route
-      ctx.strokeStyle = state.isStormy ? "rgba(224, 242, 254, 0.34)" : "rgba(224, 242, 254, 0.42)";
-      ctx.lineWidth = state.isStormy ? 1.5 : 2;
+      // Dashed shipping route (red barrier if restricted)
+      const isBlocked = state.roads.indexOf(road) === state.blockedRouteIndex;
+      ctx.strokeStyle = isBlocked
+        ? "rgba(239, 68, 68, 0.85)"
+        : state.isStormy
+          ? "rgba(224, 242, 254, 0.34)"
+          : "rgba(224, 242, 254, 0.42)";
+      ctx.lineWidth = isBlocked ? 3 : state.isStormy ? 1.5 : 2;
       ctx.setLineDash([8, 12]);
       ctx.beginPath();
       ctx.moveTo(a.x, a.y);
