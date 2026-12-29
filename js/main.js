@@ -252,9 +252,9 @@
 
   function createShip(id, x, y, color, shipType, speed) {
     const meta = {
-      container: { typeLabel: "Container Ship", cargoName: "Containers", cap: 4 },
-      tanker: { typeLabel: "Tanker Ship", cargoName: "Fuel Drums", cap: 3 },
-      express: { typeLabel: "Express Transport", cargoName: "Priority Crates", cap: 2 },
+      container: { typeLabel: "Container Ship", cargoName: "Containers", cap: 4, fuelPerPx: 0.042 },
+      tanker: { typeLabel: "Tanker Ship", cargoName: "Fuel Drums", cap: 3, fuelPerPx: 0.036 },
+      express: { typeLabel: "Express Transport", cargoName: "Priority Crates", cap: 2, fuelPerPx: 0.032 },
     }[shipType];
 
     return {
@@ -269,12 +269,19 @@
       shipType, // "container" | "tanker" | "express"
       typeLabel: meta.typeLabel,
       fuel: 100,
+      fuelPerPx: meta.fuelPerPx,
       cargoName: meta.cargoName,
       cargoCapacity: meta.cap,
       cargoLoad: 0,
       status: "idle", // "idle" | "toHub" | "returning"
       targetHubId: null,
     };
+  }
+
+  function estimateTripFuel(ship, hub) {
+    const outDist = dist(ship.x, ship.y, hub.x, hub.y);
+    const backDist = dist(hub.x, hub.y, ship.homeX, ship.homeY);
+    return (outDist + backDist) * ship.fuelPerPx;
   }
 
   function getHub(id) {
@@ -467,7 +474,7 @@
     if (d <= 2) {
       entity.x = tx;
       entity.y = ty;
-      return true;
+      return { arrived: true, moved: d };
     }
 
     // Smooth shortest-path rotation toward travel direction
@@ -482,12 +489,12 @@
     if (step >= d - 0.5) {
       entity.x = tx;
       entity.y = ty;
-      return true;
+      return { arrived: true, moved: d };
     }
 
     entity.x += (dx / d) * step;
     entity.y += (dy / d) * step;
-    return false;
+    return { arrived: false, moved: step };
   }
 
   function update(dt) {
@@ -503,12 +510,10 @@
       return;
     }
 
-    // Per-ship fuel consumption when sailing, refuel smoothly when docked
+    // Refuel docked ships smoothly; sailing ships consume fuel per distance travelled
     for (const ship of state.trucks) {
-      if (ship.status !== "idle") {
-        ship.fuel = Math.max(0, ship.fuel - 3.4 * dt);
-      } else {
-        ship.fuel = Math.min(100, ship.fuel + 12 * dt);
+      if (ship.status === "idle") {
+        ship.fuel = Math.min(100, ship.fuel + 14 * dt);
       }
     }
 
@@ -548,8 +553,9 @@
           truck.status = "returning";
           continue;
         }
-        const arrived = moveToward(truck, target.x, target.y, truck.speed * dt, dt);
-        if (arrived) {
+        const res = moveToward(truck, target.x, target.y, truck.speed * dt, dt);
+        truck.fuel = Math.max(0, truck.fuel - res.moved * truck.fuelPerPx);
+        if (res.arrived) {
           truck.cargoLoad = 0;
           if (target.order) {
             const reward = target.order.reward;
@@ -581,8 +587,9 @@
           truck.status = "returning";
         }
       } else if (truck.status === "returning") {
-        const arrived = moveToward(truck, truck.homeX, truck.homeY, truck.speed * dt, dt);
-        if (arrived) {
+        const res = moveToward(truck, truck.homeX, truck.homeY, truck.speed * dt, dt);
+        truck.fuel = Math.max(0, truck.fuel - res.moved * truck.fuelPerPx);
+        if (res.arrived) {
           truck.status = "idle";
           truck.targetHubId = null;
           truck.angle = 0;
@@ -864,7 +871,12 @@
     const alreadyAssigned = state.trucks.some(
       (t) => t.id !== ship.id && t.status === "toHub" && t.targetHubId === hub.id
     );
-    const isValid = ship.status === "idle" && hub.order !== null && !alreadyAssigned && ship.fuel >= 15;
+    const requiredFuel = Math.ceil(estimateTripFuel(ship, hub));
+    const isValid =
+      ship.status === "idle" &&
+      hub.order !== null &&
+      !alreadyAssigned &&
+      ship.fuel >= requiredFuel;
     const lineColor = isValid ? ship.color : "#ef4444";
 
     const dx = hub.x - ship.x;
@@ -1189,8 +1201,11 @@
             playTone(190, 0.1, "sawtooth", 0.04);
             return;
           }
-          if (ship.fuel < 15) {
-            setStatus(`${ship.id} fuel is too low — wait at the Depot to refuel.`);
+          const requiredFuel = Math.ceil(estimateTripFuel(ship, hub));
+          if (ship.fuel < requiredFuel) {
+            setStatus(
+              `Insufficient fuel: ${ship.id} needs ${requiredFuel}% (has ${Math.floor(ship.fuel)}%). Wait to refuel.`
+            );
             playTone(190, 0.1, "sawtooth", 0.04);
             return;
           }
