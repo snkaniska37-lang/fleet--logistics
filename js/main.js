@@ -293,8 +293,8 @@
   function triggerGameOver(reason, isVictory = false) {
     const goal = state.targetDeliveries || 3;
     if (isVictory) {
-      gameOverKicker.textContent = "Level 1 Victory";
-      gameOverTitle.textContent = "Harbour Cleared!";
+      gameOverKicker.textContent = `Level ${state.level} Victory`;
+      gameOverTitle.textContent = state.level === 1 ? "Harbour Cleared!" : "Storm Conquered!";
       gameOverContinueBtn.classList.remove("hidden");
       playVictorySound();
     } else {
