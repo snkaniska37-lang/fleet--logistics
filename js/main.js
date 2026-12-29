@@ -28,8 +28,10 @@
   const instructionsOverlay = document.getElementById("instructionsOverlay");
   const pauseOverlay = document.getElementById("pauseOverlay");
   const gameOverOverlay = document.getElementById("gameOverOverlay");
+  const gameOverKicker = document.getElementById("gameOverKicker");
   const gameOverTitle = document.getElementById("gameOverTitle");
   const gameOverSummary = document.getElementById("gameOverSummary");
+  const gameOverContinueBtn = document.getElementById("gameOverContinueBtn");
 
   const playBtn = document.getElementById("playBtn");
   const instructionsBtn = document.getElementById("instructionsBtn");
@@ -198,11 +200,21 @@
     }
   }
 
-  function triggerGameOver(reason) {
-    gameOverTitle.textContent = reason;
-    gameOverSummary.textContent = `Level ${state.level} · Score: ${state.credits} · Deliveries: ${state.deliveries}`;
+  function triggerGameOver(reason, isVictory = false) {
+    const goal = state.targetDeliveries || 3;
+    if (isVictory) {
+      gameOverKicker.textContent = "Level 1 Victory";
+      gameOverTitle.textContent = "Harbour Cleared!";
+      gameOverContinueBtn.classList.remove("hidden");
+      playTone(720, 0.2, "triangle", 0.06);
+    } else {
+      gameOverKicker.textContent = "Shift Ended";
+      gameOverTitle.textContent = reason;
+      gameOverContinueBtn.classList.add("hidden");
+      playTone(170, 0.25, "sawtooth", 0.05);
+    }
+    gameOverSummary.textContent = `Score: ${state.credits} · Deliveries: ${state.deliveries}/${goal} · Time Left: ${formatTimer(state.timeLeft)} · Lives: ${state.lives}/3`;
     navigateTo("gameover");
-    playTone(170, 0.25, "sawtooth", 0.05);
   }
 
   function initWorld() {
@@ -566,7 +578,7 @@
 
             if (state.deliveries >= targetGoal) {
               updateHud();
-              triggerGameOver("Mission Complete!");
+              triggerGameOver("Level 1 Victory!", true);
               return;
             }
             setStatus(
@@ -1292,6 +1304,7 @@
   pauseBtn.addEventListener("click", togglePause);
   resumeBtn.addEventListener("click", togglePause);
   pauseRestartBtn.addEventListener("click", restartGame);
+  gameOverContinueBtn.addEventListener("click", restartGame);
   gameOverRestartBtn.addEventListener("click", restartGame);
   gameOverMenuBtn.addEventListener("click", () => {
     playTone(360, 0.06, "sine", 0.04);
