@@ -152,6 +152,8 @@
     routeTimer: 12,
     demandTimer: 9,
     warningFlash: 0,
+    shakeTime: 0,
+    particles: [],
   };
 
   // Lightweight Web Audio UI & dispatch sound effects
@@ -586,6 +588,51 @@
     return { arrived: false, moved: step };
   }
 
+  function spawnBurst(x, y, count, color, speed = 90, size = 3.5, life = 0.55) {
+    for (let i = 0; i < count; i++) {
+      const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.4;
+      const spd = speed * (0.45 + Math.random() * 0.75);
+      state.particles.push({
+        x,
+        y,
+        vx: Math.cos(angle) * spd,
+        vy: Math.sin(angle) * spd,
+        color,
+        size: size * (0.7 + Math.random() * 0.6),
+        life: life * (0.7 + Math.random() * 0.5),
+        maxLife: life,
+      });
+    }
+  }
+
+  function spawnSplash(ship) {
+    const backX = ship.x - Math.cos(ship.angle) * 20;
+    const backY = ship.y - Math.sin(ship.angle) * 20;
+    const spread = (Math.random() - 0.5) * 0.8;
+    state.particles.push({
+      x: backX + (Math.random() - 0.5) * 6,
+      y: backY + (Math.random() - 0.5) * 6,
+      vx: -Math.cos(ship.angle + spread) * (20 + Math.random() * 25),
+      vy: -Math.sin(ship.angle + spread) * (20 + Math.random() * 25),
+      color: "rgba(224, 242, 254, 0.85)",
+      size: 2.2 + Math.random() * 2,
+      life: 0.4,
+      maxLife: 0.4,
+    });
+  }
+
+  function drawParticles() {
+    for (const p of state.particles) {
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, Math.min(1, p.life / p.maxLife));
+      ctx.fillStyle = p.color;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
   function update(dt) {
     mapTime += dt;
     if (state.screen !== "playing" || state.paused) return;
@@ -652,6 +699,8 @@
             state.deliveries += 1;
             const targetGoal = state.targetDeliveries || 3;
             target.order = null;
+            spawnBurst(target.x, target.y, 16, "#22c55e", 110, 4, 0.65);
+            spawnBurst(target.x, target.y, 10, "#fbbf24", 80, 3, 0.55);
             state.popups.push({
               x: target.x,
               y: target.y - 36,
@@ -685,9 +734,30 @@
       }
     }
 
-    // Warning flash decay
+    // Warning flash & screen shake decay
     if (state.warningFlash > 0) {
       state.warningFlash = Math.max(0, state.warningFlash - dt * 1.8);
+    }
+    if (state.shakeTime > 0) {
+      state.shakeTime = Math.max(0, state.shakeTime - dt);
+    }
+
+    // Spawn water splashes behind moving ships
+    for (const ship of state.trucks) {
+      if (ship.status !== "idle" && Math.random() < 0.45) {
+        spawnSplash(ship);
+      }
+    }
+
+    // Update particles
+    for (let i = state.particles.length - 1; i >= 0; i--) {
+      const p = state.particles[i];
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.vx *= 0.94;
+      p.vy *= 0.94;
+      p.life -= dt;
+      if (p.life <= 0) state.particles.splice(i, 1);
     }
 
     // Level 2 dynamic port demands & route restrictions
@@ -773,6 +843,9 @@
       if (hitReason) {
         ship.hitCooldown = 2.0;
         state.warningFlash = 1.0;
+        state.shakeTime = 0.28;
+        spawnBurst(ship.x, ship.y, 16, "#f97316", 125, 4, 0.55);
+        spawnBurst(ship.x, ship.y, 10, "#ef4444", 90, 3.2, 0.45);
         state.lives = Math.max(0, state.lives - 1);
         state.popups.push({
           x: ship.x,
@@ -809,7 +882,9 @@
     ctx.fillRect(0, 0, view.width, view.height);
 
     ctx.save();
-    ctx.translate(view.offsetX, view.offsetY);
+    const shakeX = state.shakeTime > 0 ? (Math.random() - 0.5) * 9 : 0;
+    const shakeY = state.shakeTime > 0 ? (Math.random() - 0.5) * 9 : 0;
+    ctx.translate(view.offsetX + shakeX, view.offsetY + shakeY);
     ctx.scale(view.scale, view.scale);
 
     drawOceanMap();
@@ -821,6 +896,7 @@
     drawIslands();
     drawHubs();
     drawTrucks();
+    drawParticles();
     drawPopups();
 
     ctx.restore();
@@ -1245,8 +1321,10 @@
     const length = Math.hypot(dx, dy);
 
     ctx.save();
+    ctx.shadowColor = lineColor;
+    ctx.shadowBlur = 12;
     ctx.strokeStyle = lineColor;
-    ctx.lineWidth = 3;
+    ctx.lineWidth = 3.5;
     ctx.setLineDash([10, 8]);
     ctx.lineDashOffset = -mapTime * 38;
     ctx.beginPath();
@@ -1254,6 +1332,7 @@
     ctx.lineTo(hub.x, hub.y);
     ctx.stroke();
     ctx.setLineDash([]);
+    ctx.shadowBlur = 0;
 
     if (length > 90) {
       ctx.translate(ship.x + dx * 0.5, ship.y + dy * 0.5);
