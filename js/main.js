@@ -207,42 +207,34 @@
 
   function initWorld() {
     state.level = 1;
-    state.timeLeft = 120;
+    state.timeLeft = 180;
     state.fuel = 100;
     state.lives = 3;
     state.credits = 0;
     state.deliveries = 0;
+    state.targetDeliveries = 3;
     state.selectedTruckId = null;
     state.hoveredHubId = null;
     state.orderTimer = 1.2;
     state.popups = [];
 
+    // Easy Harbour Mission: Central Depot + 2 ports
     state.hubs = [
-      { id: "depot", name: "Central Depot", x: 600, y: 350, type: "depot", radius: 34, order: null },
-      { id: "north", name: "North Port", x: 600, y: 120, type: "hub", radius: 26, order: null },
-      { id: "west", name: "West Mill", x: 200, y: 270, type: "hub", radius: 26, order: null },
-      { id: "east", name: "East Yard", x: 1000, y: 260, type: "hub", radius: 26, order: null },
-      { id: "sw", name: "South Dock", x: 320, y: 560, type: "hub", radius: 26, order: null },
-      { id: "se", name: "Harbor Gate", x: 890, y: 550, type: "hub", radius: 26, order: null },
+      { id: "depot", name: "Central Depot", x: 600, y: 380, type: "depot", radius: 34, order: null },
+      { id: "north", name: "North Port", x: 420, y: 170, type: "hub", radius: 28, order: null },
+      { id: "east", name: "East Yard", x: 860, y: 240, type: "hub", radius: 28, order: null },
     ];
 
     state.roads = [
       ["depot", "north"],
-      ["depot", "west"],
       ["depot", "east"],
-      ["depot", "sw"],
-      ["depot", "se"],
-      ["west", "north"],
       ["north", "east"],
-      ["west", "sw"],
-      ["east", "se"],
-      ["sw", "se"],
     ];
 
+    // Easy Harbour Mission: 2 ships
     state.trucks = [
-      createShip("C-1", 554, 378, "#f59e0b", "container", 205),
-      createShip("T-2", 600, 408, "#38bdf8", "tanker", 230),
-      createShip("E-3", 646, 378, "#22c55e", "express", 270),
+      createShip("C-1", 556, 405, "#f59e0b", "container", 215),
+      createShip("T-2", 644, 405, "#38bdf8", "tanker", 240),
     ];
 
     spawnOrder();
@@ -561,24 +553,7 @@
             const reward = target.order.reward + (state.level - 1) * 15;
             state.credits += reward;
             state.deliveries += 1;
-            const progress = state.deliveries % 5;
-            const newLevel = 1 + Math.floor(state.deliveries / 5);
-            if (newLevel > state.level) {
-              state.level = newLevel;
-              state.timeLeft = Math.min(180, state.timeLeft + 20);
-              state.popups.push({
-                x: depot.x,
-                y: depot.y - 44,
-                text: `LEVEL ${state.level}!`,
-                color: "#38bdf8",
-                life: 1.4,
-              });
-              setStatus(`Level ${state.level} reached! +20s bonus time. Score: ${state.credits}.`);
-            } else {
-              setStatus(
-                `${truck.id} delivered cargo to ${target.name}! +${reward} pts (Mission ${progress}/5)`
-              );
-            }
+            const targetGoal = state.targetDeliveries || 3;
             target.order = null;
             state.popups.push({
               x: target.x,
@@ -588,6 +563,15 @@
               life: 1.25,
             });
             playTone(660, 0.11, "triangle", 0.06);
+
+            if (state.deliveries >= targetGoal) {
+              updateHud();
+              triggerGameOver("Mission Complete!");
+              return;
+            }
+            setStatus(
+              `${truck.id} delivered cargo to ${target.name}! +${reward} pts (Mission ${state.deliveries}/${targetGoal})`
+            );
           }
           truck.targetHubId = depot.id;
           truck.status = "returning";
