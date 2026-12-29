@@ -5,15 +5,21 @@
   const oceanCanvas = document.getElementById("oceanCanvas");
   const oceanCtx = oceanCanvas.getContext("2d");
 
+  const levelEl = document.getElementById("levelValue");
+  const timerEl = document.getElementById("timerValue");
+  const fuelEl = document.getElementById("fuelValue");
+  const fuelFillEl = document.getElementById("fuelFill");
+  const livesEl = document.getElementById("livesValue");
   const creditsEl = document.getElementById("creditsValue");
   const deliveriesEl = document.getElementById("deliveriesValue");
-  const fleetEl = document.getElementById("fleetValue");
-  const ordersEl = document.getElementById("ordersValue");
   const statusEl = document.getElementById("statusText");
 
   const mainMenu = document.getElementById("mainMenu");
   const instructionsOverlay = document.getElementById("instructionsOverlay");
   const pauseOverlay = document.getElementById("pauseOverlay");
+  const gameOverOverlay = document.getElementById("gameOverOverlay");
+  const gameOverTitle = document.getElementById("gameOverTitle");
+  const gameOverSummary = document.getElementById("gameOverSummary");
 
   const playBtn = document.getElementById("playBtn");
   const instructionsBtn = document.getElementById("instructionsBtn");
@@ -23,7 +29,10 @@
   const instructionsPlayBtn = document.getElementById("instructionsPlayBtn");
   const pauseBtn = document.getElementById("pauseBtn");
   const resumeBtn = document.getElementById("resumeBtn");
+  const pauseRestartBtn = document.getElementById("pauseRestartBtn");
   const pauseMenuBtn = document.getElementById("pauseMenuBtn");
+  const gameOverRestartBtn = document.getElementById("gameOverRestartBtn");
+  const gameOverMenuBtn = document.getElementById("gameOverMenuBtn");
   const resetBtn = document.getElementById("resetBtn");
   const menuBtn = document.getElementById("menuBtn");
 
@@ -97,9 +106,13 @@
   }));
 
   const state = {
-    screen: "menu", // "menu" | "instructions" | "playing"
+    screen: "menu", // "menu" | "instructions" | "playing" | "gameover"
     paused: false,
     soundOn: true,
+    level: 1,
+    timeLeft: 120,
+    fuel: 100,
+    lives: 3,
     credits: 0,
     deliveries: 0,
     selectedTruckId: null,
@@ -155,6 +168,7 @@
     state.screen = screen;
     mainMenu.classList.toggle("hidden", screen !== "menu");
     instructionsOverlay.classList.toggle("hidden", screen !== "instructions");
+    gameOverOverlay.classList.toggle("hidden", screen !== "gameover");
 
     if (screen !== "playing") {
       state.paused = false;
@@ -163,15 +177,28 @@
     }
 
     if (screen === "playing") {
-      setStatus("Select a truck to dispatch.");
+      setStatus("Select a ship to dispatch.");
     } else if (screen === "instructions") {
       setStatus("Review command instructions.");
+    } else if (screen === "gameover") {
+      setStatus("Shift ended — Restart or return to Main Menu.");
     } else {
       setStatus("Main Menu — click Play to begin your shift.");
     }
   }
 
+  function triggerGameOver(reason) {
+    gameOverTitle.textContent = reason;
+    gameOverSummary.textContent = `Level ${state.level} · Score: ${state.credits} · Deliveries: ${state.deliveries}`;
+    navigateTo("gameover");
+    playTone(170, 0.25, "sawtooth", 0.05);
+  }
+
   function initWorld() {
+    state.level = 1;
+    state.timeLeft = 120;
+    state.fuel = 100;
+    state.lives = 3;
     state.credits = 0;
     state.deliveries = 0;
     state.selectedTruckId = null;
@@ -251,14 +278,25 @@
     statusEl.textContent = message;
   }
 
-  function updateHud() {
-    const activeCount = state.trucks.filter((t) => t.status !== "idle").length;
-    const pendingOrders = state.hubs.filter((h) => h.order !== null).length;
+  function formatTimer(seconds) {
+    const clamped = Math.max(0, Math.ceil(seconds));
+    const m = String(Math.floor(clamped / 60)).padStart(2, "0");
+    const s = String(clamped % 60).padStart(2, "0");
+    return `${m}:${s}`;
+  }
 
-    creditsEl.textContent = `$${state.credits}`;
+  function updateHud() {
+    const fuelPct = Math.max(0, Math.min(100, Math.round(state.fuel)));
+
+    levelEl.textContent = `${state.level}`;
+    timerEl.textContent = formatTimer(state.timeLeft);
+    fuelEl.textContent = `${fuelPct}%`;
+    fuelFillEl.style.width = `${fuelPct}%`;
+    fuelFillEl.classList.toggle("low", fuelPct <= 25);
+    fuelFillEl.classList.toggle("mid", fuelPct > 25 && fuelPct <= 55);
+    livesEl.textContent = `${"♥".repeat(Math.max(0, state.lives))}${"♡".repeat(Math.max(0, 3 - state.lives))}`;
+    creditsEl.textContent = `${state.credits}`;
     deliveriesEl.textContent = `${state.deliveries}`;
-    fleetEl.textContent = `${activeCount} / ${state.trucks.length}`;
-    ordersEl.textContent = `${pendingOrders}`;
   }
 
   function resizeCanvas() {
@@ -385,10 +423,27 @@
     mapTime += dt;
     if (state.screen !== "playing" || state.paused) return;
 
+    // Shift countdown timer
+    state.timeLeft -= dt;
+    if (state.timeLeft <= 0) {
+      state.timeLeft = 0;
+      updateHud();
+      triggerGameOver("Time Up");
+      return;
+    }
+
+    // Fuel consumption when ships are sailing, refuel smoothly when docked
+    const activeShips = state.trucks.filter((t) => t.status !== "idle").length;
+    if (activeShips > 0) {
+      state.fuel = Math.max(0, state.fuel - activeShips * 2.2 * dt);
+    } else {
+      state.fuel = Math.min(100, state.fuel + 10 * dt);
+    }
+
     state.orderTimer -= dt;
     if (state.orderTimer <= 0) {
       spawnOrder();
-      state.orderTimer = 4.2;
+      state.orderTimer = Math.max(2.6, 4.4 - (state.level - 1) * 0.35);
     }
 
     for (const hub of state.hubs) {
@@ -396,14 +451,20 @@
       hub.order.timeLeft -= dt;
       if (hub.order.timeLeft <= 0) {
         hub.order = null;
+        state.lives = Math.max(0, state.lives - 1);
         state.popups.push({
           x: hub.x,
           y: hub.y - 36,
-          text: "Expired",
+          text: "Expired -1♥",
           color: "#ef4444",
           life: 1.1,
         });
         playTone(180, 0.18, "sawtooth", 0.04);
+        if (state.lives <= 0) {
+          updateHud();
+          triggerGameOver("Out of Lives");
+          return;
+        }
       }
     }
 
@@ -421,11 +482,23 @@
             const reward = target.order.reward;
             state.credits += reward;
             state.deliveries += 1;
+            const newLevel = 1 + Math.floor(state.deliveries / 5);
+            if (newLevel > state.level) {
+              state.level = newLevel;
+              state.timeLeft = Math.min(180, state.timeLeft + 20);
+              state.popups.push({
+                x: depot.x,
+                y: depot.y - 44,
+                text: `LEVEL ${state.level}!`,
+                color: "#38bdf8",
+                life: 1.4,
+              });
+            }
             target.order = null;
             state.popups.push({
               x: target.x,
               y: target.y - 36,
-              text: `+$${reward}`,
+              text: `+${reward}`,
               color: "#22c55e",
               life: 1.2,
             });
@@ -1043,19 +1116,28 @@
     navigateTo("menu");
   });
 
+  function restartGame() {
+    initWorld();
+    state.paused = false;
+    pauseOverlay.classList.add("hidden");
+    gameOverOverlay.classList.add("hidden");
+    pauseBtn.textContent = "Pause";
+    navigateTo("playing");
+    setStatus("Shift restarted — select a ship to dispatch.");
+    playTone(400, 0.08, "triangle", 0.05);
+  }
+
   soundBtn.addEventListener("click", toggleSound);
   hudSoundBtn.addEventListener("click", toggleSound);
   pauseBtn.addEventListener("click", togglePause);
   resumeBtn.addEventListener("click", togglePause);
-
-  resetBtn.addEventListener("click", () => {
-    initWorld();
-    state.paused = false;
-    pauseOverlay.classList.add("hidden");
-    pauseBtn.textContent = "Pause";
-    setStatus("Shift reset — select a truck to dispatch.");
-    playTone(400, 0.08, "triangle", 0.05);
+  pauseRestartBtn.addEventListener("click", restartGame);
+  gameOverRestartBtn.addEventListener("click", restartGame);
+  gameOverMenuBtn.addEventListener("click", () => {
+    playTone(360, 0.06, "sine", 0.04);
+    navigateTo("menu");
   });
+  resetBtn.addEventListener("click", restartGame);
 
   canvas.addEventListener("mousemove", handlePointerMove);
   canvas.addEventListener("click", handleCanvasClick);

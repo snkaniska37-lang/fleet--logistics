@@ -16,28 +16,38 @@
 
       <div class="stats">
         <div class="stat">
-          <span class="label">Credits</span>
-          <span class="value" id="creditsValue">$0</span>
+          <span class="label">Level</span>
+          <span class="value" id="levelValue">1</span>
+        </div>
+        <div class="stat">
+          <span class="label">Timer</span>
+          <span class="value" id="timerValue">02:00</span>
+        </div>
+        <div class="stat fuel-stat">
+          <span class="label">Fuel <span id="fuelValue">100%</span></span>
+          <div class="fuel-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100">
+            <div class="fuel-fill" id="fuelFill"></div>
+          </div>
+        </div>
+        <div class="stat">
+          <span class="label">Lives</span>
+          <span class="value lives" id="livesValue">♥♥♥</span>
+        </div>
+        <div class="stat">
+          <span class="label">Score</span>
+          <span class="value" id="creditsValue">0</span>
         </div>
         <div class="stat">
           <span class="label">Deliveries</span>
           <span class="value" id="deliveriesValue">0</span>
-        </div>
-        <div class="stat">
-          <span class="label">Active Fleet</span>
-          <span class="value" id="fleetValue">0 / 3</span>
-        </div>
-        <div class="stat">
-          <span class="label">Pending Orders</span>
-          <span class="value" id="ordersValue">0</span>
         </div>
       </div>
 
       <div class="controls">
         <button id="hudSoundBtn" class="btn secondary" type="button" aria-label="Toggle sound">Sound: ON</button>
         <button id="pauseBtn" class="btn secondary" type="button">Pause</button>
-        <button id="resetBtn" class="btn secondary" type="button">Reset</button>
-        <button id="menuBtn" class="btn secondary" type="button">Menu</button>
+        <button id="resetBtn" class="btn secondary" type="button">Restart</button>
+        <button id="menuBtn" class="btn secondary" type="button">Main Menu</button>
       </div>
     </header>
 
@@ -97,7 +107,21 @@
           <h2>Paused</h2>
           <div class="card-actions">
             <button id="resumeBtn" class="btn naval-primary" type="button">Resume</button>
+            <button id="pauseRestartBtn" class="btn naval-secondary" type="button">Restart</button>
             <button id="pauseMenuBtn" class="btn naval-secondary" type="button">Main Menu</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Game Over Overlay -->
+      <div id="gameOverOverlay" class="overlay hidden">
+        <div class="card compact">
+          <p class="menu-kicker">Shift Ended</p>
+          <h2 id="gameOverTitle">Game Over</h2>
+          <p class="menu-subtitle" id="gameOverSummary">Score: 0 · Deliveries: 0</p>
+          <div class="card-actions">
+            <button id="gameOverRestartBtn" class="btn naval-primary" type="button">Restart</button>
+            <button id="gameOverMenuBtn" class="btn naval-secondary" type="button">Main Menu</button>
           </div>
         </div>
       </div>

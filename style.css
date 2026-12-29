@@ -74,26 +74,65 @@ body {
 .stats {
   display: flex;
   align-items: center;
-  gap: 24px;
+  gap: 18px;
+  flex-wrap: wrap;
 }
 
 .stat {
   display: flex;
   flex-direction: column;
-  min-width: 84px;
+  min-width: 68px;
 }
 
 .stat .label {
-  font-size: 0.7rem;
+  font-size: 0.68rem;
   text-transform: uppercase;
   letter-spacing: 0.08em;
   color: var(--muted);
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
 }
 
 .stat .value {
-  font-size: 1.05rem;
+  font-size: 1.02rem;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
+}
+
+.stat .value.lives {
+  color: #f87171;
+  letter-spacing: 2px;
+}
+
+.fuel-stat {
+  min-width: 112px;
+}
+
+.fuel-bar {
+  width: 100%;
+  height: 10px;
+  margin-top: 4px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.85);
+  border: 1px solid rgba(125, 211, 252, 0.25);
+  overflow: hidden;
+}
+
+.fuel-fill {
+  height: 100%;
+  width: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #22c55e, #4ade80);
+  transition: width 0.15s linear, background-color 0.2s ease;
+}
+
+.fuel-fill.low {
+  background: linear-gradient(90deg, #ef4444, #f97316);
+}
+
+.fuel-fill.mid {
+  background: linear-gradient(90deg, #f59e0b, #fbbf24);
 }
 
 .controls {
