@@ -2,28 +2,42 @@
   const canvas = document.getElementById("gameCanvas");
   const ctx = canvas.getContext("2d");
 
+  const oceanCanvas = document.getElementById("oceanCanvas");
+  const oceanCtx = oceanCanvas.getContext("2d");
+
   const creditsEl = document.getElementById("creditsValue");
   const deliveriesEl = document.getElementById("deliveriesValue");
   const fleetEl = document.getElementById("fleetValue");
   const ordersEl = document.getElementById("ordersValue");
   const statusEl = document.getElementById("statusText");
 
-  const startOverlay = document.getElementById("startOverlay");
+  const mainMenu = document.getElementById("mainMenu");
+  const instructionsOverlay = document.getElementById("instructionsOverlay");
   const pauseOverlay = document.getElementById("pauseOverlay");
-  const startBtn = document.getElementById("startBtn");
+
+  const playBtn = document.getElementById("playBtn");
+  const instructionsBtn = document.getElementById("instructionsBtn");
+  const soundBtn = document.getElementById("soundBtn");
+  const hudSoundBtn = document.getElementById("hudSoundBtn");
+  const backToMenuBtn = document.getElementById("backToMenuBtn");
+  const instructionsPlayBtn = document.getElementById("instructionsPlayBtn");
   const pauseBtn = document.getElementById("pauseBtn");
   const resumeBtn = document.getElementById("resumeBtn");
+  const pauseMenuBtn = document.getElementById("pauseMenuBtn");
   const resetBtn = document.getElementById("resetBtn");
+  const menuBtn = document.getElementById("menuBtn");
 
   // Logical coordinate system (scaled cleanly to any viewport)
   const WORLD_W = 1200;
   const WORLD_H = 700;
 
   let view = { scale: 1, offsetX: 0, offsetY: 0, width: 0, height: 0 };
+  let oceanView = { width: 0, height: 0, time: 0 };
 
   const state = {
-    started: false,
+    screen: "menu", // "menu" | "instructions" | "playing"
     paused: false,
+    soundOn: true,
     credits: 0,
     deliveries: 0,
     selectedTruckId: null,
@@ -34,6 +48,66 @@
     trucks: [],
     popups: [],
   };
+
+  // Lightweight Web Audio UI & dispatch sound effects
+  let audioCtx = null;
+  function playTone(freq, duration = 0.08, type = "sine", gainVal = 0.05) {
+    if (!state.soundOn) return;
+    try {
+      if (!audioCtx) {
+        const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+        if (!AudioContextClass) return;
+        audioCtx = new AudioContextClass();
+      }
+      if (audioCtx.state === "suspended") audioCtx.resume();
+
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+      gain.gain.setValueAtTime(gainVal, audioCtx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration);
+
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start();
+      osc.stop(audioCtx.currentTime + duration);
+    } catch {
+      // Ignore audio errors if blocked by browser policy
+    }
+  }
+
+  function updateSoundButtons() {
+    const label = `Sound: ${state.soundOn ? "ON" : "OFF"}`;
+    soundBtn.textContent = label;
+    hudSoundBtn.textContent = label;
+  }
+
+  function toggleSound() {
+    state.soundOn = !state.soundOn;
+    updateSoundButtons();
+    if (state.soundOn) playTone(520, 0.09, "triangle", 0.06);
+  }
+
+  function navigateTo(screen) {
+    state.screen = screen;
+    mainMenu.classList.toggle("hidden", screen !== "menu");
+    instructionsOverlay.classList.toggle("hidden", screen !== "instructions");
+
+    if (screen !== "playing") {
+      state.paused = false;
+      pauseOverlay.classList.add("hidden");
+      pauseBtn.textContent = "Pause";
+    }
+
+    if (screen === "playing") {
+      setStatus("Select a truck to dispatch.");
+    } else if (screen === "instructions") {
+      setStatus("Review command instructions.");
+    } else {
+      setStatus("Main Menu — click Play to begin your shift.");
+    }
+  }
 
   function initWorld() {
     state.credits = 0;
@@ -71,11 +145,9 @@
       createTruck("T-3", 634, 360, "#22c55e"),
     ];
 
-    // Seed two initial orders so the screen is immediately playable
     spawnOrder();
     spawnOrder();
     updateHud();
-    setStatus("Select a truck to dispatch.");
   }
 
   function createTruck(id, x, y, color) {
@@ -132,7 +204,6 @@
 
     canvas.width = Math.max(1, Math.floor(rect.width * dpr));
     canvas.height = Math.max(1, Math.floor(rect.height * dpr));
-
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
     const scale = Math.min(rect.width / WORLD_W, rect.height / WORLD_H);
@@ -141,6 +212,81 @@
     view.height = rect.height;
     view.offsetX = (rect.width - WORLD_W * scale) / 2;
     view.offsetY = (rect.height - WORLD_H * scale) / 2;
+
+    oceanCanvas.width = Math.max(1, Math.floor(rect.width * dpr));
+    oceanCanvas.height = Math.max(1, Math.floor(rect.height * dpr));
+    oceanCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    oceanView.width = rect.width;
+    oceanView.height = rect.height;
+  }
+
+  function renderOcean(dt) {
+    oceanView.time += dt;
+    const w = oceanView.width;
+    const h = oceanView.height;
+    const t = oceanView.time;
+
+    const grad = oceanCtx.createLinearGradient(0, 0, 0, h);
+    grad.addColorStop(0, "#04162c");
+    grad.addColorStop(0.5, "#072544");
+    grad.addColorStop(1, "#031224");
+    oceanCtx.fillStyle = grad;
+    oceanCtx.fillRect(0, 0, w, h);
+
+    // Subtle nautical compass grid lines
+    oceanCtx.strokeStyle = "rgba(125, 211, 252, 0.05)";
+    oceanCtx.lineWidth = 1;
+    const grid = 72;
+    oceanCtx.beginPath();
+    for (let x = 0; x <= w; x += grid) {
+      oceanCtx.moveTo(x, 0);
+      oceanCtx.lineTo(x, h);
+    }
+    for (let y = 0; y <= h; y += grid) {
+      oceanCtx.moveTo(0, y);
+      oceanCtx.lineTo(w, y);
+    }
+    oceanCtx.stroke();
+
+    // Animated layered ocean waves
+    const waveLayers = [
+      { yFrac: 0.25, amp: 14, freq: 0.006, speed: 0.55, color: "rgba(56, 189, 248, 0.08)" },
+      { yFrac: 0.44, amp: 18, freq: 0.005, speed: -0.45, color: "rgba(14, 116, 144, 0.16)" },
+      { yFrac: 0.62, amp: 22, freq: 0.0045, speed: 0.65, color: "rgba(12, 74, 110, 0.28)" },
+      { yFrac: 0.78, amp: 16, freq: 0.007, speed: -0.75, color: "rgba(7, 37, 68, 0.42)" },
+      { yFrac: 0.89, amp: 12, freq: 0.0085, speed: 0.9, color: "rgba(3, 18, 36, 0.6)" },
+    ];
+
+    for (const layer of waveLayers) {
+      oceanCtx.beginPath();
+      const baseY = h * layer.yFrac;
+      oceanCtx.moveTo(0, h);
+      for (let x = 0; x <= w; x += 18) {
+        const y =
+          baseY +
+          Math.sin(x * layer.freq + t * layer.speed) * layer.amp +
+          Math.cos(x * layer.freq * 1.9 - t * layer.speed * 0.7) * (layer.amp * 0.35);
+        oceanCtx.lineTo(x, y);
+      }
+      oceanCtx.lineTo(w, h);
+      oceanCtx.closePath();
+      oceanCtx.fillStyle = layer.color;
+      oceanCtx.fill();
+
+      // Soft crest highlight
+      oceanCtx.beginPath();
+      for (let x = 0; x <= w; x += 18) {
+        const y =
+          baseY +
+          Math.sin(x * layer.freq + t * layer.speed) * layer.amp +
+          Math.cos(x * layer.freq * 1.9 - t * layer.speed * 0.7) * (layer.amp * 0.35);
+        if (x === 0) oceanCtx.moveTo(x, y);
+        else oceanCtx.lineTo(x, y);
+      }
+      oceanCtx.strokeStyle = "rgba(186, 230, 253, 0.14)";
+      oceanCtx.lineWidth = 1.5;
+      oceanCtx.stroke();
+    }
   }
 
   function screenToWorld(clientX, clientY) {
@@ -173,16 +319,14 @@
   }
 
   function update(dt) {
-    if (!state.started || state.paused) return;
+    if (state.screen !== "playing" || state.paused) return;
 
-    // Spawn orders periodically
     state.orderTimer -= dt;
     if (state.orderTimer <= 0) {
       spawnOrder();
       state.orderTimer = 4.2;
     }
 
-    // Update order countdowns
     for (const hub of state.hubs) {
       if (!hub.order) continue;
       hub.order.timeLeft -= dt;
@@ -195,10 +339,10 @@
           color: "#ef4444",
           life: 1.1,
         });
+        playTone(180, 0.18, "sawtooth", 0.04);
       }
     }
 
-    // Update trucks
     const depot = getHub("depot");
     for (const truck of state.trucks) {
       if (truck.status === "toHub") {
@@ -221,6 +365,7 @@
               color: "#22c55e",
               life: 1.2,
             });
+            playTone(660, 0.11, "triangle", 0.06);
           }
           truck.targetHubId = depot.id;
           truck.status = "returning";
@@ -235,7 +380,6 @@
       }
     }
 
-    // Update floating popups
     for (let i = state.popups.length - 1; i >= 0; i--) {
       const p = state.popups[i];
       p.y -= 30 * dt;
@@ -249,8 +393,7 @@
   function render() {
     ctx.clearRect(0, 0, view.width, view.height);
 
-    // Background grid
-    ctx.fillStyle = "#0b1220";
+    ctx.fillStyle = "#081526";
     ctx.fillRect(0, 0, view.width, view.height);
 
     ctx.save();
@@ -268,7 +411,7 @@
   }
 
   function drawGrid() {
-    ctx.strokeStyle = "rgba(148, 163, 184, 0.06)";
+    ctx.strokeStyle = "rgba(125, 211, 252, 0.06)";
     ctx.lineWidth = 1;
     const step = 60;
 
@@ -291,14 +434,14 @@
       const b = getHub(bId);
       if (!a || !b) continue;
 
-      ctx.strokeStyle = "#1e293b";
+      ctx.strokeStyle = "#162d49";
       ctx.lineWidth = 16;
       ctx.beginPath();
       ctx.moveTo(a.x, a.y);
       ctx.lineTo(b.x, b.y);
       ctx.stroke();
 
-      ctx.strokeStyle = "#334155";
+      ctx.strokeStyle = "#2b4d75";
       ctx.lineWidth = 2;
       ctx.setLineDash([10, 12]);
       ctx.beginPath();
@@ -329,32 +472,28 @@
     for (const hub of state.hubs) {
       const isHovered = hub.id === state.hoveredHubId;
 
-      // Order urgency ring
       if (hub.order) {
         const pct = Math.max(0, hub.order.timeLeft / hub.order.maxTime);
-        ctx.strokeStyle = pct < 0.35 ? "#ef4444" : "#f59e0b";
+        ctx.strokeStyle = pct < 0.35 ? "#ef4444" : "#f5b041";
         ctx.lineWidth = 5;
         ctx.beginPath();
         ctx.arc(hub.x, hub.y, hub.radius + 9, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * pct);
         ctx.stroke();
       }
 
-      // Base circle
-      ctx.fillStyle = hub.type === "depot" ? "#1e3a5f" : "#1e293b";
-      ctx.strokeStyle = isHovered ? "#f8fafc" : hub.type === "depot" ? "#38bdf8" : "#64748b";
+      ctx.fillStyle = hub.type === "depot" ? "#163a5f" : "#122844";
+      ctx.strokeStyle = isHovered ? "#f8fafc" : hub.type === "depot" ? "#38bdf8" : "#5b82ab";
       ctx.lineWidth = isHovered ? 3.5 : 2.5;
       ctx.beginPath();
       ctx.arc(hub.x, hub.y, hub.radius, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
 
-      // Label
-      ctx.fillStyle = "#e2e8f0";
+      ctx.fillStyle = "#e6f1ff";
       ctx.font = "600 14px Segoe UI, system-ui, sans-serif";
       ctx.textAlign = "center";
       ctx.fillText(hub.name, hub.x, hub.y + hub.radius + 24);
 
-      // Reward badge
       if (hub.order) {
         ctx.fillStyle = "#fbbf24";
         ctx.font = "700 13px Segoe UI, system-ui, sans-serif";
@@ -383,19 +522,16 @@
         ctx.stroke();
       }
 
-      // Truck body
       ctx.fillStyle = truck.color;
       ctx.beginPath();
       ctx.roundRect(-14, -9, 28, 18, 4);
       ctx.fill();
 
-      // Windshield
-      ctx.fillStyle = "#0f172a";
+      ctx.fillStyle = "#071322";
       ctx.fillRect(5, -6, 6, 12);
 
       ctx.restore();
 
-      // ID label
       ctx.fillStyle = "#cbd5e1";
       ctx.font = "600 11px Segoe UI, system-ui, sans-serif";
       ctx.textAlign = "center";
@@ -427,19 +563,18 @@
   }
 
   function handleCanvasClick(e) {
-    if (!state.started || state.paused) return;
+    if (state.screen !== "playing" || state.paused) return;
     const pt = screenToWorld(e.clientX, e.clientY);
 
-    // 1. Check if user clicked an idle truck to select it
     for (const truck of state.trucks) {
       if (truck.status === "idle" && dist(pt.x, pt.y, truck.x, truck.y) <= 24) {
         state.selectedTruckId = truck.id;
         setStatus(`${truck.id} selected — click a hub to dispatch.`);
+        playTone(440, 0.06, "sine", 0.05);
         return;
       }
     }
 
-    // 2. If a truck is selected, check if user clicked a destination hub
     if (state.selectedTruckId) {
       const truck = state.trucks.find((t) => t.id === state.selectedTruckId);
       for (const hub of state.hubs) {
@@ -449,34 +584,58 @@
             truck.status = "toHub";
             state.selectedTruckId = null;
             setStatus(`${truck.id} dispatched to ${hub.name}.`);
+            playTone(580, 0.09, "triangle", 0.05);
           }
           return;
         }
       }
 
-      // Clicking empty space deselects
       state.selectedTruckId = null;
       setStatus("Select a truck to dispatch.");
     }
   }
 
   function togglePause() {
-    if (!state.started) return;
+    if (state.screen !== "playing") return;
     state.paused = !state.paused;
     pauseOverlay.classList.toggle("hidden", !state.paused);
     pauseBtn.textContent = state.paused ? "Resume" : "Pause";
+    playTone(state.paused ? 300 : 480, 0.07, "sine", 0.04);
   }
 
-  // Wire UI events
-  startBtn.addEventListener("click", () => {
-    state.started = true;
-    state.paused = false;
-    startOverlay.classList.add("hidden");
-    pauseOverlay.classList.add("hidden");
-    pauseBtn.textContent = "Pause";
-    setStatus("Select a truck to dispatch.");
+  // Navigation & UI events
+  playBtn.addEventListener("click", () => {
+    playTone(520, 0.09, "triangle", 0.06);
+    navigateTo("playing");
   });
 
+  instructionsPlayBtn.addEventListener("click", () => {
+    playTone(520, 0.09, "triangle", 0.06);
+    navigateTo("playing");
+  });
+
+  instructionsBtn.addEventListener("click", () => {
+    playTone(420, 0.06, "sine", 0.04);
+    navigateTo("instructions");
+  });
+
+  backToMenuBtn.addEventListener("click", () => {
+    playTone(360, 0.06, "sine", 0.04);
+    navigateTo("menu");
+  });
+
+  menuBtn.addEventListener("click", () => {
+    playTone(360, 0.06, "sine", 0.04);
+    navigateTo("menu");
+  });
+
+  pauseMenuBtn.addEventListener("click", () => {
+    playTone(360, 0.06, "sine", 0.04);
+    navigateTo("menu");
+  });
+
+  soundBtn.addEventListener("click", toggleSound);
+  hudSoundBtn.addEventListener("click", toggleSound);
   pauseBtn.addEventListener("click", togglePause);
   resumeBtn.addEventListener("click", togglePause);
 
@@ -485,29 +644,38 @@
     state.paused = false;
     pauseOverlay.classList.add("hidden");
     pauseBtn.textContent = "Pause";
+    setStatus("Shift reset — select a truck to dispatch.");
+    playTone(400, 0.08, "triangle", 0.05);
   });
 
   canvas.addEventListener("mousemove", handlePointerMove);
   canvas.addEventListener("click", handleCanvasClick);
 
   window.addEventListener("keydown", (e) => {
-    if (e.code === "Space") {
+    if (e.code === "Space" && state.screen === "playing") {
       e.preventDefault();
       togglePause();
     } else if (e.code === "Escape") {
-      state.selectedTruckId = null;
-      setStatus("Select a truck to dispatch.");
+      if (state.screen === "instructions") {
+        navigateTo("menu");
+      } else {
+        state.selectedTruckId = null;
+        if (state.screen === "playing") setStatus("Select a truck to dispatch.");
+      }
     }
   });
 
   window.addEventListener("resize", resizeCanvas);
 
-  // Main game loop
   let lastTime = 0;
   function loop(timestamp) {
     if (!lastTime) lastTime = timestamp;
     const dt = Math.min((timestamp - lastTime) / 1000, 0.05);
     lastTime = timestamp;
+
+    if (state.screen === "menu") {
+      renderOcean(dt);
+    }
 
     update(dt);
     render();
@@ -515,6 +683,8 @@
   }
 
   initWorld();
+  updateSoundButtons();
+  navigateTo("menu");
   resizeCanvas();
   requestAnimationFrame(loop);
 })();
