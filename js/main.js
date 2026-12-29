@@ -452,20 +452,41 @@
     return Math.hypot(bx - ax, by - ay);
   }
 
-  function moveToward(entity, tx, ty, maxStep) {
+  function lerpAngle(current, target, t) {
+    let diff = target - current;
+    while (diff > Math.PI) diff -= Math.PI * 2;
+    while (diff < -Math.PI) diff += Math.PI * 2;
+    return current + diff * t;
+  }
+
+  function moveToward(entity, tx, ty, maxStep, dt = 0.016) {
     const dx = tx - entity.x;
     const dy = ty - entity.y;
     const d = Math.hypot(dx, dy);
 
-    if (d <= maxStep || d < 0.001) {
+    if (d <= 2) {
       entity.x = tx;
       entity.y = ty;
       return true;
     }
 
-    entity.angle = Math.atan2(dy, dx);
-    entity.x += (dx / d) * maxStep;
-    entity.y += (dy / d) * maxStep;
+    // Smooth shortest-path rotation toward travel direction
+    const desiredAngle = Math.atan2(dy, dx);
+    const turnRate = Math.min(1, 10 * dt);
+    entity.angle = lerpAngle(entity.angle, desiredAngle, turnRate);
+
+    // Gentle ease-out deceleration within 55px of destination
+    const speedFactor = d < 55 ? Math.max(0.35, d / 55) : 1;
+    const step = Math.min(d, maxStep * speedFactor);
+
+    if (step >= d - 0.5) {
+      entity.x = tx;
+      entity.y = ty;
+      return true;
+    }
+
+    entity.x += (dx / d) * step;
+    entity.y += (dy / d) * step;
     return false;
   }
 
@@ -527,7 +548,7 @@
           truck.status = "returning";
           continue;
         }
-        const arrived = moveToward(truck, target.x, target.y, truck.speed * dt);
+        const arrived = moveToward(truck, target.x, target.y, truck.speed * dt, dt);
         if (arrived) {
           truck.cargoLoad = 0;
           if (target.order) {
@@ -560,7 +581,7 @@
           truck.status = "returning";
         }
       } else if (truck.status === "returning") {
-        const arrived = moveToward(truck, truck.homeX, truck.homeY, truck.speed * dt);
+        const arrived = moveToward(truck, truck.homeX, truck.homeY, truck.speed * dt, dt);
         if (arrived) {
           truck.status = "idle";
           truck.targetHubId = null;
