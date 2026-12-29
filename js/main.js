@@ -156,32 +156,99 @@
     particles: [],
   };
 
-  // Lightweight Web Audio UI & dispatch sound effects
+  // Lightweight Web Audio UI, ambience & naval SFX engine
   let audioCtx = null;
+  let oceanGain = null;
+
+  function ensureAudio() {
+    if (!audioCtx) {
+      const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+      if (!AudioContextClass) return null;
+      audioCtx = new AudioContextClass();
+    }
+    if (audioCtx.state === "suspended") audioCtx.resume();
+    return audioCtx;
+  }
+
+  function startOceanAmbience() {
+    if (!state.soundOn) return;
+    try {
+      const ac = ensureAudio();
+      if (!ac || oceanGain) return;
+
+      const bufferSize = ac.sampleRate * 3;
+      const buffer = ac.createBuffer(1, bufferSize, ac.sampleRate);
+      const data = buffer.getChannelData(0);
+      let lastOut = 0;
+      for (let i = 0; i < bufferSize; i++) {
+        const white = Math.random() * 2 - 1;
+        data[i] = (lastOut + 0.02 * white) / 1.02;
+        lastOut = data[i];
+        data[i] *= 2.2;
+      }
+
+      const noise = ac.createBufferSource();
+      noise.buffer = buffer;
+      noise.loop = true;
+
+      const filter = ac.createBiquadFilter();
+      filter.type = "lowpass";
+      filter.frequency.value = 340;
+
+      oceanGain = ac.createGain();
+      oceanGain.gain.value = 0.035;
+
+      noise.connect(filter);
+      filter.connect(oceanGain);
+      oceanGain.connect(ac.destination);
+      noise.start();
+    } catch {
+      // Ignore audio policy errors
+    }
+  }
+
+  function updateOceanVolume() {
+    if (oceanGain && audioCtx) {
+      oceanGain.gain.setTargetAtTime(state.soundOn ? 0.035 : 0, audioCtx.currentTime, 0.15);
+    }
+  }
+
   function playTone(freq, duration = 0.08, type = "sine", gainVal = 0.05) {
     if (!state.soundOn) return;
     try {
-      if (!audioCtx) {
-        const AudioContextClass = window.AudioContext || window.webkitAudioContext;
-        if (!AudioContextClass) return;
-        audioCtx = new AudioContextClass();
-      }
-      if (audioCtx.state === "suspended") audioCtx.resume();
+      const ac = ensureAudio();
+      if (!ac) return;
 
-      const osc = audioCtx.createOscillator();
-      const gain = audioCtx.createGain();
+      const osc = ac.createOscillator();
+      const gain = ac.createGain();
       osc.type = type;
-      osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
-      gain.gain.setValueAtTime(gainVal, audioCtx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration);
+      osc.frequency.setValueAtTime(freq, ac.currentTime);
+      gain.gain.setValueAtTime(gainVal, ac.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, ac.currentTime + duration);
 
       osc.connect(gain);
-      gain.connect(audioCtx.destination);
+      gain.connect(ac.destination);
       osc.start();
-      osc.stop(audioCtx.currentTime + duration);
+      osc.stop(ac.currentTime + duration);
     } catch {
       // Ignore audio errors if blocked by browser policy
     }
+  }
+
+  function playDeliverySound() {
+    playTone(523, 0.11, "triangle", 0.055);
+    setTimeout(() => playTone(659, 0.16, "triangle", 0.06), 85);
+  }
+
+  function playVictorySound() {
+    playTone(523, 0.14, "triangle", 0.06);
+    setTimeout(() => playTone(659, 0.14, "triangle", 0.06), 110);
+    setTimeout(() => playTone(784, 0.28, "triangle", 0.07), 220);
+  }
+
+  function playCollisionSound() {
+    playTone(140, 0.24, "sawtooth", 0.06);
+    setTimeout(() => playTone(95, 0.2, "square", 0.04), 70);
   }
 
   function updateSoundButtons() {
@@ -193,7 +260,11 @@
   function toggleSound() {
     state.soundOn = !state.soundOn;
     updateSoundButtons();
-    if (state.soundOn) playTone(520, 0.09, "triangle", 0.06);
+    if (state.soundOn) {
+      startOceanAmbience();
+      playTone(520, 0.09, "triangle", 0.06);
+    }
+    updateOceanVolume();
   }
 
   function navigateTo(screen) {
@@ -225,7 +296,7 @@
       gameOverKicker.textContent = "Level 1 Victory";
       gameOverTitle.textContent = "Harbour Cleared!";
       gameOverContinueBtn.classList.remove("hidden");
-      playTone(720, 0.2, "triangle", 0.06);
+      playVictorySound();
     } else {
       gameOverKicker.textContent = "Shift Ended";
       gameOverTitle.textContent = reason;
@@ -708,7 +779,7 @@
               color: "#22c55e",
               life: 1.25,
             });
-            playTone(660, 0.11, "triangle", 0.06);
+            playDeliverySound();
 
             if (state.deliveries >= targetGoal) {
               updateHud();
@@ -855,7 +926,7 @@
           life: 1.4,
         });
         setStatus(`WARNING: ${ship.id} — ${hitReason} (-1 life)`);
-        playTone(150, 0.24, "sawtooth", 0.06);
+        playCollisionSound();
         if (state.lives <= 0) {
           updateHud();
           triggerGameOver("Fleet Lost");
@@ -1710,6 +1781,7 @@
 
   // Navigation & UI events
   playBtn.addEventListener("click", () => {
+    startOceanAmbience();
     playTone(520, 0.09, "triangle", 0.06);
     navigateTo("playing");
   });
