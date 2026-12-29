@@ -33,6 +33,68 @@
 
   let view = { scale: 1, offsetX: 0, offsetY: 0, width: 0, height: 0 };
   let oceanView = { width: 0, height: 0, time: 0 };
+  let mapTime = 0;
+
+  // Sculpted island shapes (relative offsets around each hub)
+  const ISLANDS = {
+    depot: {
+      land: [
+        [-74, -18], [-48, -56], [4, -64], [58, -48], [80, -6],
+        [72, 42], [28, 66], [-26, 62], [-66, 36],
+      ],
+      trees: [[-42, -26, 12], [42, -22, 11], [34, 34, 10], [-34, 30, 11]],
+      pierAngle: Math.PI / 2,
+    },
+    north: {
+      land: [
+        [-58, -12], [-34, -44], [22, -48], [60, -16], [52, 28],
+        [10, 44], [-42, 32],
+      ],
+      trees: [[-28, -18, 9], [28, -14, 10], [18, 16, 8]],
+      pierAngle: Math.PI / 2,
+    },
+    west: {
+      land: [
+        [-64, -22], [-22, -52], [32, -42], [58, 2], [44, 42],
+        [-12, 54], [-58, 26],
+      ],
+      trees: [[-30, -20, 10], [-24, 24, 9], [22, -16, 8]],
+      pierAngle: 0.2,
+    },
+    east: {
+      land: [
+        [-56, -16], [-18, -50], [38, -44], [64, -4], [52, 38],
+        [4, 52], [-44, 32],
+      ],
+      trees: [[24, -18, 10], [30, 16, 9], [-12, -22, 8]],
+      pierAngle: Math.PI - 0.2,
+    },
+    sw: {
+      land: [
+        [-62, -10], [-28, -46], [28, -44], [60, -8], [48, 38],
+        [-8, 52], [-56, 28],
+      ],
+      trees: [[-28, 14, 10], [20, 18, 9], [-16, -20, 8]],
+      pierAngle: -Math.PI / 3,
+    },
+    se: {
+      land: [
+        [-58, -14], [-22, -48], [32, -42], [62, 0], [46, 42],
+        [-10, 50], [-52, 28],
+      ],
+      trees: [[24, 16, 10], [18, -18, 9], [-24, 18, 8]],
+      pierAngle: (-2 * Math.PI) / 3,
+    },
+  };
+
+  // Precomputed wave crests for consistent, smooth animation
+  const WAVE_CRESTS = Array.from({ length: 42 }, (_, i) => ({
+    x: (i * 197) % WORLD_W,
+    y: (i * 113) % WORLD_H,
+    len: 26 + (i % 4) * 12,
+    phase: i * 0.7,
+    speed: 8 + (i % 3) * 4,
+  }));
 
   const state = {
     screen: "menu", // "menu" | "instructions" | "playing"
@@ -319,6 +381,7 @@
   }
 
   function update(dt) {
+    mapTime += dt;
     if (state.screen !== "playing" || state.paused) return;
 
     state.orderTimer -= dt;
@@ -393,16 +456,19 @@
   function render() {
     ctx.clearRect(0, 0, view.width, view.height);
 
-    ctx.fillStyle = "#081526";
+    // Outer ocean backdrop
+    ctx.fillStyle = "#063654";
     ctx.fillRect(0, 0, view.width, view.height);
 
     ctx.save();
     ctx.translate(view.offsetX, view.offsetY);
     ctx.scale(view.scale, view.scale);
 
-    drawGrid();
+    drawOceanMap();
+    drawCompassRose(1090, 600, 44);
     drawRoads();
     drawSelectionRoute();
+    drawIslands();
     drawHubs();
     drawTrucks();
     drawPopups();
@@ -410,11 +476,44 @@
     ctx.restore();
   }
 
-  function drawGrid() {
-    ctx.strokeStyle = "rgba(125, 211, 252, 0.06)";
-    ctx.lineWidth = 1;
-    const step = 60;
+  function traceSmoothPolygon(points, scale = 1, offsetX = 0, offsetY = 0) {
+    if (!points.length) return;
+    const pts = points.map(([x, y]) => [offsetX + x * scale, offsetY + y * scale]);
+    ctx.beginPath();
+    const len = pts.length;
+    const startX = (pts[len - 1][0] + pts[0][0]) / 2;
+    const startY = (pts[len - 1][1] + pts[0][1]) / 2;
+    ctx.moveTo(startX, startY);
+    for (let i = 0; i < len; i++) {
+      const curr = pts[i];
+      const next = pts[(i + 1) % len];
+      const midX = (curr[0] + next[0]) / 2;
+      const midY = (curr[1] + next[1]) / 2;
+      ctx.quadraticCurveTo(curr[0], curr[1], midX, midY);
+    }
+    ctx.closePath();
+  }
 
+  function drawOceanMap() {
+    // Rich sea depth gradient
+    const seaGrad = ctx.createRadialGradient(
+      WORLD_W * 0.5,
+      WORLD_H * 0.45,
+      120,
+      WORLD_W * 0.5,
+      WORLD_H * 0.5,
+      780
+    );
+    seaGrad.addColorStop(0, "#0e6b91");
+    seaGrad.addColorStop(0.55, "#084c72");
+    seaGrad.addColorStop(1, "#05304d");
+    ctx.fillStyle = seaGrad;
+    ctx.fillRect(0, 0, WORLD_W, WORLD_H);
+
+    // Subtle nautical latitude/longitude grid
+    ctx.strokeStyle = "rgba(186, 230, 253, 0.08)";
+    ctx.lineWidth = 1;
+    const step = 100;
     ctx.beginPath();
     for (let x = 0; x <= WORLD_W; x += step) {
       ctx.moveTo(x, 0);
@@ -425,6 +524,137 @@
       ctx.lineTo(WORLD_W, y);
     }
     ctx.stroke();
+
+    // Soft animated wave ribbons
+    ctx.lineWidth = 2;
+    for (const w of WAVE_CRESTS) {
+      const x = (w.x + mapTime * w.speed) % (WORLD_W + 80) - 40;
+      const y = w.y + Math.sin(mapTime * 1.4 + w.phase) * 4;
+      const alpha = 0.14 + 0.09 * Math.sin(mapTime * 1.8 + w.phase);
+
+      ctx.strokeStyle = `rgba(224, 242, 254, ${alpha.toFixed(3)})`;
+      ctx.beginPath();
+      ctx.moveTo(x - w.len / 2, y);
+      ctx.quadraticCurveTo(x - w.len / 6, y - 5, x, y);
+      ctx.quadraticCurveTo(x + w.len / 6, y + 5, x + w.len / 2, y);
+      ctx.stroke();
+    }
+
+    // Coastal turquoise shallows beneath islands
+    for (const hub of state.hubs) {
+      const island = ISLANDS[hub.id];
+      if (!island) continue;
+      const pulse = 1 + Math.sin(mapTime * 1.6 + hub.x * 0.01) * 0.03;
+
+      traceSmoothPolygon(island.land, 1.38 * pulse, hub.x, hub.y);
+      ctx.fillStyle = "rgba(45, 212, 191, 0.14)";
+      ctx.fill();
+
+      traceSmoothPolygon(island.land, 1.2 * pulse, hub.x, hub.y);
+      ctx.fillStyle = "rgba(56, 189, 248, 0.22)";
+      ctx.fill();
+    }
+  }
+
+  function drawCompassRose(cx, cy, r) {
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.globalAlpha = 0.35;
+
+    ctx.strokeStyle = "#bae6fd";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(0, 0, r, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 0.72, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // N-E-S-W star
+    ctx.fillStyle = "#e0f2fe";
+    for (let i = 0; i < 4; i++) {
+      ctx.save();
+      ctx.rotate((i * Math.PI) / 2);
+      ctx.beginPath();
+      ctx.moveTo(0, -r + 4);
+      ctx.lineTo(6, -6);
+      ctx.lineTo(0, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+
+    ctx.font = "700 11px Segoe UI, system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("N", 0, -r - 6);
+
+    ctx.restore();
+  }
+
+  function drawIslands() {
+    for (const hub of state.hubs) {
+      const island = ISLANDS[hub.id];
+      if (!island) continue;
+
+      const foamScale = 1.07 + Math.sin(mapTime * 2.1 + hub.y * 0.02) * 0.025;
+
+      // Animated shoreline foam ring
+      traceSmoothPolygon(island.land, foamScale, hub.x, hub.y);
+      ctx.strokeStyle = "rgba(240, 249, 255, 0.5)";
+      ctx.lineWidth = 3;
+      ctx.stroke();
+
+      // Sandy coastline
+      traceSmoothPolygon(island.land, 1.0, hub.x, hub.y);
+      ctx.fillStyle = "#e2c792";
+      ctx.fill();
+      ctx.strokeStyle = "#c9a86a";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      // Lush inner greenery
+      traceSmoothPolygon(island.land, 0.8, hub.x, hub.y);
+      ctx.fillStyle = "#3f8f4e";
+      ctx.fill();
+
+      // Elevated highland contour
+      traceSmoothPolygon(island.land, 0.54, hub.x, hub.y);
+      ctx.fillStyle = "#52a85f";
+      ctx.fill();
+
+      // Subtle tree canopies
+      for (const [tx, ty, tr] of island.trees) {
+        ctx.fillStyle = "rgba(20, 62, 32, 0.35)";
+        ctx.beginPath();
+        ctx.arc(hub.x + tx + 2, hub.y + ty + 2, tr, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = "#2d6e3a";
+        ctx.beginPath();
+        ctx.arc(hub.x + tx, hub.y + ty, tr, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Port wooden pier extending into the water
+      ctx.save();
+      ctx.translate(hub.x, hub.y);
+      ctx.rotate(island.pierAngle);
+      ctx.fillStyle = "#8c5a32";
+      ctx.fillRect(hub.radius - 4, -7, 36, 14);
+      ctx.strokeStyle = "#5e3a1e";
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(hub.radius - 4, -7, 36, 14);
+      // Pier planks
+      ctx.strokeStyle = "rgba(56, 33, 16, 0.45)";
+      for (let px = hub.radius + 4; px < hub.radius + 30; px += 7) {
+        ctx.beginPath();
+        ctx.moveTo(px, -7);
+        ctx.lineTo(px, 7);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
   }
 
   function drawRoads() {
@@ -434,16 +664,18 @@
       const b = getHub(bId);
       if (!a || !b) continue;
 
-      ctx.strokeStyle = "#162d49";
-      ctx.lineWidth = 16;
+      // Subtle sea lane wake
+      ctx.strokeStyle = "rgba(186, 230, 253, 0.14)";
+      ctx.lineWidth = 8;
       ctx.beginPath();
       ctx.moveTo(a.x, a.y);
       ctx.lineTo(b.x, b.y);
       ctx.stroke();
 
-      ctx.strokeStyle = "#2b4d75";
+      // Dashed shipping route
+      ctx.strokeStyle = "rgba(224, 242, 254, 0.42)";
       ctx.lineWidth = 2;
-      ctx.setLineDash([10, 12]);
+      ctx.setLineDash([8, 12]);
       ctx.beginPath();
       ctx.moveTo(a.x, a.y);
       ctx.lineTo(b.x, b.y);
@@ -490,9 +722,16 @@
       ctx.stroke();
 
       ctx.fillStyle = "#e6f1ff";
-      ctx.font = "600 14px Segoe UI, system-ui, sans-serif";
+      ctx.font = "600 13px Segoe UI, system-ui, sans-serif";
       ctx.textAlign = "center";
-      ctx.fillText(hub.name, hub.x, hub.y + hub.radius + 24);
+      const labelY = hub.y + hub.radius + 26;
+      const textW = ctx.measureText(hub.name).width;
+      ctx.fillStyle = "rgba(5, 22, 38, 0.72)";
+      ctx.beginPath();
+      ctx.roundRect(hub.x - textW / 2 - 8, labelY - 12, textW + 16, 18, 6);
+      ctx.fill();
+      ctx.fillStyle = "#f0f9ff";
+      ctx.fillText(hub.name, hub.x, labelY + 1);
 
       if (hub.order) {
         ctx.fillStyle = "#fbbf24";
