@@ -217,37 +217,73 @@
     navigateTo("gameover");
   }
 
-  function initWorld() {
-    state.level = 1;
-    state.timeLeft = 180;
+  function initWorld(level = 1) {
+    state.level = level;
+    state.isStormy = level >= 2;
     state.fuel = 100;
-    state.lives = 3;
     state.credits = 0;
     state.deliveries = 0;
-    state.targetDeliveries = 3;
     state.selectedTruckId = null;
     state.hoveredHubId = null;
     state.orderTimer = 1.2;
     state.popups = [];
 
-    // Easy Harbour Mission: Central Depot + 2 ports
-    state.hubs = [
-      { id: "depot", name: "Central Depot", x: 600, y: 380, type: "depot", radius: 34, order: null },
-      { id: "north", name: "North Port", x: 420, y: 170, type: "hub", radius: 28, order: null },
-      { id: "east", name: "East Yard", x: 860, y: 240, type: "hub", radius: 28, order: null },
-    ];
+    if (level >= 2) {
+      // Level 2: Stormy Ocean Map — 3 ships, 5 ports, narrow routes, 240s, 2 lives
+      state.timeLeft = 240;
+      state.lives = 2;
+      state.targetDeliveries = 5;
 
-    state.roads = [
-      ["depot", "north"],
-      ["depot", "east"],
-      ["north", "east"],
-    ];
+      state.hubs = [
+        { id: "depot", name: "Central Depot", x: 600, y: 355, type: "depot", radius: 32, order: null },
+        { id: "north", name: "North Port", x: 600, y: 115, type: "hub", radius: 24, order: null },
+        { id: "west", name: "West Mill", x: 190, y: 265, type: "hub", radius: 24, order: null },
+        { id: "east", name: "East Yard", x: 1010, y: 255, type: "hub", radius: 24, order: null },
+        { id: "sw", name: "South Dock", x: 310, y: 565, type: "hub", radius: 24, order: null },
+        { id: "se", name: "Harbor Gate", x: 900, y: 555, type: "hub", radius: 24, order: null },
+      ];
 
-    // Easy Harbour Mission: 2 ships
-    state.trucks = [
-      createShip("C-1", 556, 405, "#f59e0b", "container", 215),
-      createShip("T-2", 644, 405, "#38bdf8", "tanker", 240),
-    ];
+      state.roads = [
+        ["depot", "north"],
+        ["depot", "west"],
+        ["depot", "east"],
+        ["depot", "sw"],
+        ["depot", "se"],
+        ["west", "north"],
+        ["north", "east"],
+        ["west", "sw"],
+        ["east", "se"],
+        ["sw", "se"],
+      ];
+
+      state.trucks = [
+        createShip("C-1", 554, 382, "#f59e0b", "container", 205),
+        createShip("T-2", 600, 412, "#38bdf8", "tanker", 230),
+        createShip("E-3", 646, 382, "#22c55e", "express", 270),
+      ];
+    } else {
+      // Level 1: Easy Harbour Mission — 2 ships, 2 ports, 180s, 3 lives
+      state.timeLeft = 180;
+      state.lives = 3;
+      state.targetDeliveries = 3;
+
+      state.hubs = [
+        { id: "depot", name: "Central Depot", x: 600, y: 380, type: "depot", radius: 34, order: null },
+        { id: "north", name: "North Port", x: 420, y: 170, type: "hub", radius: 28, order: null },
+        { id: "east", name: "East Yard", x: 860, y: 240, type: "hub", radius: 28, order: null },
+      ];
+
+      state.roads = [
+        ["depot", "north"],
+        ["depot", "east"],
+        ["north", "east"],
+      ];
+
+      state.trucks = [
+        createShip("C-1", 556, 405, "#f59e0b", "container", 215),
+        createShip("T-2", 644, 405, "#38bdf8", "tanker", 240),
+      ];
+    }
 
     spawnOrder();
     spawnOrder();
@@ -652,7 +688,7 @@
   }
 
   function drawOceanMap() {
-    // Rich sea depth gradient
+    // Rich sea depth gradient (stormy charcoal-blue in Level 2+)
     const seaGrad = ctx.createRadialGradient(
       WORLD_W * 0.5,
       WORLD_H * 0.45,
@@ -661,11 +697,33 @@
       WORLD_H * 0.5,
       780
     );
-    seaGrad.addColorStop(0, "#0e6b91");
-    seaGrad.addColorStop(0.55, "#084c72");
-    seaGrad.addColorStop(1, "#05304d");
+    if (state.isStormy) {
+      seaGrad.addColorStop(0, "#10324a");
+      seaGrad.addColorStop(0.55, "#081f33");
+      seaGrad.addColorStop(1, "#04111f");
+    } else {
+      seaGrad.addColorStop(0, "#0e6b91");
+      seaGrad.addColorStop(0.55, "#084c72");
+      seaGrad.addColorStop(1, "#05304d");
+    }
     ctx.fillStyle = seaGrad;
     ctx.fillRect(0, 0, WORLD_W, WORLD_H);
+
+    // Subtle rain streaks on stormy ocean map
+    if (state.isStormy) {
+      ctx.save();
+      ctx.strokeStyle = "rgba(186, 230, 253, 0.16)";
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      for (let i = 0; i < 65; i++) {
+        const rx = ((i * 83 + mapTime * 210) % (WORLD_W + 60)) - 30;
+        const ry = ((i * 127 + mapTime * 520) % (WORLD_H + 60)) - 30;
+        ctx.moveTo(rx, ry);
+        ctx.lineTo(rx - 10, ry + 26);
+      }
+      ctx.stroke();
+      ctx.restore();
+    }
 
     // Subtle nautical latitude/longitude grid
     ctx.strokeStyle = "rgba(186, 230, 253, 0.08)";
@@ -821,17 +879,17 @@
       const b = getHub(bId);
       if (!a || !b) continue;
 
-      // Subtle sea lane wake
-      ctx.strokeStyle = "rgba(186, 230, 253, 0.14)";
-      ctx.lineWidth = 8;
+      // Subtle sea lane wake (narrower routes in Level 2 stormy map)
+      ctx.strokeStyle = state.isStormy ? "rgba(148, 163, 184, 0.16)" : "rgba(186, 230, 253, 0.14)";
+      ctx.lineWidth = state.isStormy ? 4 : 8;
       ctx.beginPath();
       ctx.moveTo(a.x, a.y);
       ctx.lineTo(b.x, b.y);
       ctx.stroke();
 
       // Dashed shipping route
-      ctx.strokeStyle = "rgba(224, 242, 254, 0.42)";
-      ctx.lineWidth = 2;
+      ctx.strokeStyle = state.isStormy ? "rgba(224, 242, 254, 0.34)" : "rgba(224, 242, 254, 0.42)";
+      ctx.lineWidth = state.isStormy ? 1.5 : 2;
       ctx.setLineDash([8, 12]);
       ctx.beginPath();
       ctx.moveTo(a.x, a.y);
@@ -1288,14 +1346,18 @@
     navigateTo("menu");
   });
 
-  function restartGame() {
-    initWorld();
+  function restartGame(level = state.level) {
+    initWorld(level);
     state.paused = false;
     pauseOverlay.classList.add("hidden");
     gameOverOverlay.classList.add("hidden");
     pauseBtn.textContent = "Pause";
     navigateTo("playing");
-    setStatus("Shift restarted — select a ship to dispatch.");
+    setStatus(
+      level >= 2
+        ? "Level 2: Stormy Ocean — 3 ships, 5 ports, narrow routes!"
+        : "Shift restarted — select a ship to dispatch."
+    );
     playTone(400, 0.08, "triangle", 0.05);
   }
 
@@ -1303,14 +1365,14 @@
   hudSoundBtn.addEventListener("click", toggleSound);
   pauseBtn.addEventListener("click", togglePause);
   resumeBtn.addEventListener("click", togglePause);
-  pauseRestartBtn.addEventListener("click", restartGame);
-  gameOverContinueBtn.addEventListener("click", restartGame);
-  gameOverRestartBtn.addEventListener("click", restartGame);
+  pauseRestartBtn.addEventListener("click", () => restartGame(state.level));
+  gameOverContinueBtn.addEventListener("click", () => restartGame(state.level + 1));
+  gameOverRestartBtn.addEventListener("click", () => restartGame(state.level));
   gameOverMenuBtn.addEventListener("click", () => {
     playTone(360, 0.06, "sine", 0.04);
     navigateTo("menu");
   });
-  resetBtn.addEventListener("click", restartGame);
+  resetBtn.addEventListener("click", () => restartGame(state.level));
 
   canvas.addEventListener("mousemove", handlePointerMove);
   canvas.addEventListener("click", handleCanvasClick);
