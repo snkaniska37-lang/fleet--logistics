@@ -108,6 +108,15 @@
     },
   };
 
+  // Precomputed floating ocean objects (consistent across both levels)
+  const FLOATING_PROPS = [
+    { x: 140, y: 120, kind: "buoy", phase: 0.4 },
+    { x: 1060, y: 120, kind: "crate", phase: 1.7 },
+    { x: 130, y: 580, kind: "crate", phase: 2.9 },
+    { x: 980, y: 460, kind: "buoy", phase: 4.1 },
+    { x: 600, y: 635, kind: "buoy", phase: 5.2 },
+  ];
+
   // Precomputed wave crests for consistent, smooth animation
   const WAVE_CRESTS = Array.from({ length: 42 }, (_, i) => ({
     x: (i * 197) % WORLD_W,
@@ -804,6 +813,7 @@
     ctx.scale(view.scale, view.scale);
 
     drawOceanMap();
+    drawFloatingProps();
     drawCompassRose(1090, 600, 44);
     drawRoads();
     drawHazards();
@@ -821,6 +831,43 @@
       ctx.strokeStyle = `rgba(239, 68, 68, ${(state.warningFlash * 0.75).toFixed(3)})`;
       ctx.lineWidth = 18;
       ctx.strokeRect(0, 0, view.width, view.height);
+      ctx.restore();
+    }
+  }
+
+  function drawFloatingProps() {
+    for (const p of FLOATING_PROPS) {
+      const bobY = Math.sin(mapTime * 2.2 + p.phase) * 3.5;
+      const sway = Math.cos(mapTime * 1.4 + p.phase) * 0.14;
+
+      ctx.save();
+      ctx.translate(p.x, p.y + bobY);
+      ctx.rotate(sway);
+
+      if (p.kind === "buoy") {
+        ctx.strokeStyle = "rgba(186, 230, 253, 0.28)";
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(0, 0, 11 + Math.sin(mapTime * 2.5 + p.phase) * 2, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.fillStyle = "#f97316";
+        ctx.beginPath();
+        ctx.arc(0, 0, 6, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = "#fef08a";
+        ctx.beginPath();
+        ctx.arc(0, 0, 2.2, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        ctx.fillStyle = "#a16207";
+        ctx.strokeStyle = "#fde68a";
+        ctx.lineWidth = 1;
+        ctx.fillRect(-6, -5, 12, 10);
+        ctx.strokeRect(-6, -5, 12, 10);
+      }
+
       ctx.restore();
     }
   }
@@ -1381,6 +1428,21 @@
       ctx.lineTo(8, -8);
       ctx.closePath();
       ctx.fill();
+
+      // Rotating stern propeller (spins faster when sailing)
+      ctx.save();
+      ctx.translate(-21, 0);
+      const propSpeed = isMoving ? 18 : 2.5;
+      ctx.rotate(mapTime * propSpeed + (ship.x + ship.y) * 0.01);
+      ctx.strokeStyle = isMoving ? "#e0f2fe" : "#94a3b8";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(-4, 0);
+      ctx.lineTo(4, 0);
+      ctx.moveTo(0, -4);
+      ctx.lineTo(0, 4);
+      ctx.stroke();
+      ctx.restore();
 
       // Hull base (pointed bow)
       ctx.fillStyle = "#1e293b";
