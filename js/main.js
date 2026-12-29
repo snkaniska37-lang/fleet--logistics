@@ -811,19 +811,48 @@
   }
 
   function drawSelectionRoute() {
+    // 1. Draw active route lines for all ships currently sailing
+    for (const ship of state.trucks) {
+      if (ship.status === "idle" || !ship.targetHubId) continue;
+      const target = getHub(ship.targetHubId);
+      if (!target) continue;
+
+      const destX = ship.status === "returning" ? ship.homeX : target.x;
+      const destY = ship.status === "returning" ? ship.homeY : target.y;
+
+      ctx.save();
+      ctx.strokeStyle = ship.status === "returning" ? "rgba(148, 163, 184, 0.55)" : ship.color;
+      ctx.globalAlpha = ship.status === "returning" ? 0.55 : 0.78;
+      ctx.lineWidth = 2.5;
+      ctx.setLineDash([8, 8]);
+      ctx.lineDashOffset = -mapTime * 30;
+      ctx.beginPath();
+      ctx.moveTo(ship.x, ship.y);
+      ctx.lineTo(destX, destY);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+    }
+
+    // 2. Draw preview route line when a ship is selected and hovering a port
     if (!state.selectedTruckId || !state.hoveredHubId) return;
     const ship = state.trucks.find((t) => t.id === state.selectedTruckId);
     const hub = getHub(state.hoveredHubId);
     if (!ship || !hub || hub.type !== "hub") return;
+
+    const alreadyAssigned = state.trucks.some(
+      (t) => t.id !== ship.id && t.status === "toHub" && t.targetHubId === hub.id
+    );
+    const isValid = ship.status === "idle" && hub.order !== null && !alreadyAssigned && ship.fuel >= 15;
+    const lineColor = isValid ? ship.color : "#ef4444";
 
     const dx = hub.x - ship.x;
     const dy = hub.y - ship.y;
     const angle = Math.atan2(dy, dx);
     const length = Math.hypot(dx, dy);
 
-    // Glowing animated dashed course line
     ctx.save();
-    ctx.strokeStyle = ship.color;
+    ctx.strokeStyle = lineColor;
     ctx.lineWidth = 3;
     ctx.setLineDash([10, 8]);
     ctx.lineDashOffset = -mapTime * 38;
@@ -833,11 +862,10 @@
     ctx.stroke();
     ctx.setLineDash([]);
 
-    // Mid-route directional chevron
     if (length > 90) {
       ctx.translate(ship.x + dx * 0.5, ship.y + dy * 0.5);
       ctx.rotate(angle);
-      ctx.fillStyle = ship.color;
+      ctx.fillStyle = lineColor;
       ctx.beginPath();
       ctx.moveTo(8, 0);
       ctx.lineTo(-5, -6);
@@ -848,11 +876,10 @@
     }
     ctx.restore();
 
-    // Destination crosshair ring
     ctx.save();
     ctx.translate(hub.x, hub.y);
     ctx.rotate(mapTime * 1.4);
-    ctx.strokeStyle = ship.color;
+    ctx.strokeStyle = lineColor;
     ctx.lineWidth = 2.5;
     ctx.setLineDash([8, 6]);
     ctx.beginPath();
@@ -1127,15 +1154,45 @@
     if (state.selectedTruckId) {
       const ship = state.trucks.find((t) => t.id === state.selectedTruckId);
       for (const hub of state.hubs) {
-        if (hub.type === "hub" && dist(pt.x, pt.y, hub.x, hub.y) <= hub.radius + 10) {
-          if (ship && ship.status === "idle") {
-            ship.targetHubId = hub.id;
-            ship.cargoLoad = ship.cargoCapacity;
-            ship.status = "toHub";
-            setStatus(`${ship.id} dispatched to ${hub.name}.`);
-            updateShipInfoPanel();
-            playTone(580, 0.09, "triangle", 0.05);
+        if (dist(pt.x, pt.y, hub.x, hub.y) <= hub.radius + 10) {
+          if (!ship) return;
+
+          // Prevent invalid assignments with clear feedback
+          if (hub.type === "depot") {
+            setStatus("Invalid assignment: select a destination port, not the Depot.");
+            playTone(190, 0.1, "sawtooth", 0.04);
+            return;
           }
+          if (ship.status !== "idle") {
+            setStatus(`${ship.id} is already sailing and cannot be reassigned.`);
+            playTone(190, 0.1, "sawtooth", 0.04);
+            return;
+          }
+          if (ship.fuel < 15) {
+            setStatus(`${ship.id} fuel is too low — wait at the Depot to refuel.`);
+            playTone(190, 0.1, "sawtooth", 0.04);
+            return;
+          }
+          if (!hub.order) {
+            setStatus(`${hub.name} has no active cargo order.`);
+            playTone(190, 0.1, "sawtooth", 0.04);
+            return;
+          }
+          const alreadyAssigned = state.trucks.some(
+            (t) => t.id !== ship.id && t.status === "toHub" && t.targetHubId === hub.id
+          );
+          if (alreadyAssigned) {
+            setStatus(`Another ship is already assigned to ${hub.name}.`);
+            playTone(190, 0.1, "sawtooth", 0.04);
+            return;
+          }
+
+          ship.targetHubId = hub.id;
+          ship.cargoLoad = ship.cargoCapacity;
+          ship.status = "toHub";
+          setStatus(`${ship.id} dispatched to ${hub.name}.`);
+          updateShipInfoPanel();
+          playTone(580, 0.09, "triangle", 0.05);
           return;
         }
       }
