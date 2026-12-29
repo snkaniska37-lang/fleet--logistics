@@ -558,9 +558,10 @@
         if (res.arrived) {
           truck.cargoLoad = 0;
           if (target.order) {
-            const reward = target.order.reward;
+            const reward = target.order.reward + (state.level - 1) * 15;
             state.credits += reward;
             state.deliveries += 1;
+            const progress = state.deliveries % 5;
             const newLevel = 1 + Math.floor(state.deliveries / 5);
             if (newLevel > state.level) {
               state.level = newLevel;
@@ -572,19 +573,25 @@
                 color: "#38bdf8",
                 life: 1.4,
               });
+              setStatus(`Level ${state.level} reached! +20s bonus time. Score: ${state.credits}.`);
+            } else {
+              setStatus(
+                `${truck.id} delivered cargo to ${target.name}! +${reward} pts (Mission ${progress}/5)`
+              );
             }
             target.order = null;
             state.popups.push({
               x: target.x,
               y: target.y - 36,
-              text: `+${reward}`,
+              text: `+${reward} Delivered`,
               color: "#22c55e",
-              life: 1.2,
+              life: 1.25,
             });
             playTone(660, 0.11, "triangle", 0.06);
           }
           truck.targetHubId = depot.id;
           truck.status = "returning";
+          updateHud();
         }
       } else if (truck.status === "returning") {
         const res = moveToward(truck, truck.homeX, truck.homeY, truck.speed * dt, dt);
@@ -1226,7 +1233,14 @@
           ship.targetHubId = hub.id;
           ship.cargoLoad = ship.cargoCapacity;
           ship.status = "toHub";
-          setStatus(`${ship.id} dispatched to ${hub.name}.`);
+          state.popups.push({
+            x: ship.x,
+            y: ship.y - 32,
+            text: `Loaded ${ship.cargoCapacity}/${ship.cargoCapacity}`,
+            color: "#38bdf8",
+            life: 1.0,
+          });
+          setStatus(`${ship.id} picked up ${ship.cargoName} → heading to ${hub.name}.`);
           updateShipInfoPanel();
           playTone(580, 0.09, "triangle", 0.05);
           return;
