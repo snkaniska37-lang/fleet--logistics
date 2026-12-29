@@ -135,6 +135,10 @@
     roads: [],
     trucks: [],
     popups: [],
+    restrictedZones: [],
+    obstacles: [],
+    crossingShips: [],
+    warningFlash: 0,
   };
 
   // Lightweight Web Audio UI & dispatch sound effects
@@ -261,7 +265,28 @@
         createShip("T-2", 600, 412, "#38bdf8", "tanker", 230),
         createShip("E-3", 646, 382, "#22c55e", "express", 270),
       ];
+
+      // Restricted maritime hazard areas
+      state.restrictedZones = [
+        { x: 400, y: 235, radius: 42, label: "RESTRICTED" },
+        { x: 805, y: 465, radius: 44, label: "STORM ZONE" },
+      ];
+
+      // Moving sea obstacles (drifting debris / storm buoys)
+      state.obstacles = [
+        { x: 430, y: 455, r: 16, vx: 58, vy: -22, minX: 330, maxX: 520, minY: 410, maxY: 515 },
+        { x: 775, y: 195, r: 15, vx: -52, vy: 28, minX: 675, maxX: 890, minY: 145, maxY: 255 },
+      ];
+
+      // Crossing NPC ships patrolling across shipping lanes
+      state.crossingShips = [
+        { x: 260, y: 420, angle: 0, speed: 95, dir: 1, minX: 160, maxX: 980, yBase: 420 },
+        { x: 880, y: 185, angle: Math.PI, speed: 105, dir: -1, minX: 240, maxX: 980, yBase: 185 },
+      ];
     } else {
+      state.restrictedZones = [];
+      state.obstacles = [];
+      state.crossingShips = [];
       // Level 1: Easy Harbour Mission — 2 ships, 2 ports, 180s, 3 lives
       state.timeLeft = 180;
       state.lives = 3;
@@ -636,6 +661,76 @@
       }
     }
 
+    // Warning flash decay
+    if (state.warningFlash > 0) {
+      state.warningFlash = Math.max(0, state.warningFlash - dt * 1.8);
+    }
+
+    // Update moving obstacles & crossing NPC ships
+    for (const obs of state.obstacles) {
+      obs.x += obs.vx * dt;
+      obs.y += obs.vy * dt;
+      if (obs.x < obs.minX || obs.x > obs.maxX) obs.vx *= -1;
+      if (obs.y < obs.minY || obs.y > obs.maxY) obs.vy *= -1;
+    }
+
+    for (const npc of state.crossingShips) {
+      npc.x += npc.speed * npc.dir * dt;
+      npc.angle = npc.dir > 0 ? 0 : Math.PI;
+      if (npc.x > npc.maxX) npc.dir = -1;
+      if (npc.x < npc.minX) npc.dir = 1;
+    }
+
+    // Collision detection for sailing player ships
+    for (const ship of state.trucks) {
+      if (ship.hitCooldown > 0) ship.hitCooldown = Math.max(0, ship.hitCooldown - dt);
+      if (ship.status === "idle" || ship.hitCooldown > 0) continue;
+
+      let hitReason = null;
+      for (const zone of state.restrictedZones) {
+        if (dist(ship.x, ship.y, zone.x, zone.y) < zone.radius + 10) {
+          hitReason = "Restricted Zone!";
+          break;
+        }
+      }
+      if (!hitReason) {
+        for (const obs of state.obstacles) {
+          if (dist(ship.x, ship.y, obs.x, obs.y) < obs.r + 14) {
+            hitReason = "Obstacle Hit!";
+            break;
+          }
+        }
+      }
+      if (!hitReason) {
+        for (const npc of state.crossingShips) {
+          if (dist(ship.x, ship.y, npc.x, npc.y) < 26) {
+            hitReason = "Ship Collision!";
+            break;
+          }
+        }
+      }
+
+      if (hitReason) {
+        ship.hitCooldown = 2.0;
+        state.warningFlash = 1.0;
+        state.lives = Math.max(0, state.lives - 1);
+        state.popups.push({
+          x: ship.x,
+          y: ship.y - 34,
+          text: `${hitReason} -1♥`,
+          color: "#ef4444",
+          life: 1.4,
+        });
+        setStatus(`WARNING: ${ship.id} — ${hitReason} (-1 life)`);
+        playTone(150, 0.24, "sawtooth", 0.06);
+        if (state.lives <= 0) {
+          updateHud();
+          triggerGameOver("Fleet Lost");
+          return;
+        }
+      }
+    }
+
     for (let i = state.popups.length - 1; i >= 0; i--) {
       const p = state.popups[i];
       p.y -= 30 * dt;
@@ -660,6 +755,7 @@
     drawOceanMap();
     drawCompassRose(1090, 600, 44);
     drawRoads();
+    drawHazards();
     drawSelectionRoute();
     drawIslands();
     drawHubs();
@@ -667,6 +763,86 @@
     drawPopups();
 
     ctx.restore();
+
+    // Red warning flash vignette on collision
+    if (state.warningFlash > 0) {
+      ctx.save();
+      ctx.strokeStyle = `rgba(239, 68, 68, ${(state.warningFlash * 0.75).toFixed(3)})`;
+      ctx.lineWidth = 18;
+      ctx.strokeRect(0, 0, view.width, view.height);
+      ctx.restore();
+    }
+  }
+
+  function drawHazards() {
+    // Restricted zones
+    for (const z of state.restrictedZones) {
+      const pulse = 0.22 + 0.08 * Math.sin(mapTime * 4);
+      ctx.save();
+      ctx.fillStyle = `rgba(239, 68, 68, ${pulse.toFixed(3)})`;
+      ctx.strokeStyle = "rgba(248, 113, 113, 0.85)";
+      ctx.lineWidth = 2;
+      ctx.setLineDash([7, 5]);
+      ctx.beginPath();
+      ctx.arc(z.x, z.y, z.radius, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      ctx.fillStyle = "#fecaca";
+      ctx.font = "700 10px Segoe UI, system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(z.label, z.x, z.y + 4);
+      ctx.restore();
+    }
+
+    // Moving obstacles (storm buoys / rocks)
+    for (const obs of state.obstacles) {
+      ctx.save();
+      ctx.translate(obs.x, obs.y);
+      ctx.fillStyle = "rgba(15, 23, 42, 0.5)";
+      ctx.beginPath();
+      ctx.arc(2, 3, obs.r, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = "#475569";
+      ctx.strokeStyle = "#f97316";
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(0, 0, obs.r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = Math.sin(mapTime * 8) > 0 ? "#ef4444" : "#fef08a";
+      ctx.beginPath();
+      ctx.arc(0, 0, 4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Crossing NPC ships
+    for (const npc of state.crossingShips) {
+      ctx.save();
+      ctx.translate(npc.x, npc.y);
+      ctx.rotate(npc.angle);
+
+      ctx.fillStyle = "#334155";
+      ctx.strokeStyle = "#ef4444";
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.moveTo(19, 0);
+      ctx.lineTo(7, 9);
+      ctx.lineTo(-17, 7);
+      ctx.lineTo(-17, -7);
+      ctx.lineTo(7, -9);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = "#f87171";
+      ctx.fillRect(-10, -4, 12, 8);
+      ctx.restore();
+    }
   }
 
   function traceSmoothPolygon(points, scale = 1, offsetX = 0, offsetY = 0) {
