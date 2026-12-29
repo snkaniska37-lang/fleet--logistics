@@ -202,9 +202,9 @@
     ];
 
     state.trucks = [
-      createTruck("T-1", 566, 360, "#f59e0b"),
-      createTruck("T-2", 600, 392, "#38bdf8"),
-      createTruck("T-3", 634, 360, "#22c55e"),
+      createShip("C-1", 554, 378, "#f59e0b", "container", 205),
+      createShip("T-2", 600, 408, "#38bdf8", "tanker", 230),
+      createShip("E-3", 646, 378, "#22c55e", "express", 270),
     ];
 
     spawnOrder();
@@ -212,7 +212,7 @@
     updateHud();
   }
 
-  function createTruck(id, x, y, color) {
+  function createShip(id, x, y, color, shipType, speed) {
     return {
       id,
       x,
@@ -220,8 +220,9 @@
       homeX: x,
       homeY: y,
       angle: 0,
-      speed: 220,
+      speed,
       color,
+      shipType, // "container" | "tanker" | "express"
       status: "idle", // "idle" | "toHub" | "returning"
       targetHubId: null,
     };
@@ -686,25 +687,69 @@
 
   function drawSelectionRoute() {
     if (!state.selectedTruckId || !state.hoveredHubId) return;
-    const truck = state.trucks.find((t) => t.id === state.selectedTruckId);
+    const ship = state.trucks.find((t) => t.id === state.selectedTruckId);
     const hub = getHub(state.hoveredHubId);
-    if (!truck || !hub || hub.type !== "hub") return;
+    if (!ship || !hub || hub.type !== "hub") return;
 
-    ctx.strokeStyle = truck.color;
+    const dx = hub.x - ship.x;
+    const dy = hub.y - ship.y;
+    const angle = Math.atan2(dy, dx);
+    const length = Math.hypot(dx, dy);
+
+    // Glowing animated dashed course line
+    ctx.save();
+    ctx.strokeStyle = ship.color;
     ctx.lineWidth = 3;
-    ctx.setLineDash([8, 8]);
+    ctx.setLineDash([10, 8]);
+    ctx.lineDashOffset = -mapTime * 38;
     ctx.beginPath();
-    ctx.moveTo(truck.x, truck.y);
+    ctx.moveTo(ship.x, ship.y);
     ctx.lineTo(hub.x, hub.y);
     ctx.stroke();
     ctx.setLineDash([]);
+
+    // Mid-route directional chevron
+    if (length > 90) {
+      ctx.translate(ship.x + dx * 0.5, ship.y + dy * 0.5);
+      ctx.rotate(angle);
+      ctx.fillStyle = ship.color;
+      ctx.beginPath();
+      ctx.moveTo(8, 0);
+      ctx.lineTo(-5, -6);
+      ctx.lineTo(-2, 0);
+      ctx.lineTo(-5, 6);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+
+    // Destination crosshair ring
+    ctx.save();
+    ctx.translate(hub.x, hub.y);
+    ctx.rotate(mapTime * 1.4);
+    ctx.strokeStyle = ship.color;
+    ctx.lineWidth = 2.5;
+    ctx.setLineDash([8, 6]);
+    ctx.beginPath();
+    ctx.arc(0, 0, hub.radius + 17, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
   }
 
   function drawHubs() {
     for (const hub of state.hubs) {
       const isHovered = hub.id === state.hoveredHubId;
 
+      // Pulsing destination marker ring for active orders
       if (hub.order) {
+        const pulse = (mapTime * 0.9 + hub.x * 0.003) % 1;
+        ctx.strokeStyle = `rgba(251, 191, 36, ${(0.55 * (1 - pulse)).toFixed(3)})`;
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.arc(hub.x, hub.y, hub.radius + 8 + pulse * 18, 0, Math.PI * 2);
+        ctx.stroke();
+
+        // Order urgency ring
         const pct = Math.max(0, hub.order.timeLeft / hub.order.maxTime);
         ctx.strokeStyle = pct < 0.35 ? "#ef4444" : "#f5b041";
         ctx.lineWidth = 5;
@@ -713,68 +758,193 @@
         ctx.stroke();
       }
 
-      ctx.fillStyle = hub.type === "depot" ? "#163a5f" : "#122844";
-      ctx.strokeStyle = isHovered ? "#f8fafc" : hub.type === "depot" ? "#38bdf8" : "#5b82ab";
+      // Port / Depot structure
+      ctx.save();
+      ctx.translate(hub.x, hub.y);
+
+      // Soft ground shadow
+      ctx.fillStyle = "rgba(3, 16, 30, 0.38)";
+      ctx.beginPath();
+      ctx.arc(2, 3, hub.radius, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Concrete harbor pad
+      ctx.fillStyle = hub.type === "depot" ? "#1e3a5f" : "#334155";
+      ctx.strokeStyle = isHovered ? "#f8fafc" : hub.type === "depot" ? "#38bdf8" : "#94a3b8";
       ctx.lineWidth = isHovered ? 3.5 : 2.5;
       ctx.beginPath();
-      ctx.arc(hub.x, hub.y, hub.radius, 0, Math.PI * 2);
+      ctx.arc(0, 0, hub.radius, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
 
-      ctx.fillStyle = "#e6f1ff";
+      if (hub.type === "depot") {
+        // Rotating radar sweep on Central Depot
+        const sweepAngle = mapTime * 1.6;
+        ctx.fillStyle = "rgba(56, 189, 248, 0.18)";
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.arc(0, 0, hub.radius - 4, sweepAngle, sweepAngle + 0.7);
+        ctx.closePath();
+        ctx.fill();
+
+        // Depot helipad / command ring
+        ctx.strokeStyle = "rgba(125, 211, 252, 0.55)";
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(0, 0, hub.radius - 10, 0, Math.PI * 2);
+        ctx.stroke();
+      } else {
+        // Harbor warehouse roof
+        ctx.fillStyle = hub.order ? "#475569" : "#1e293b";
+        ctx.beginPath();
+        ctx.roundRect(-13, -10, 26, 20, 3);
+        ctx.fill();
+        ctx.strokeStyle = "#cbd5e1";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(-13, 0);
+        ctx.lineTo(13, 0);
+        ctx.stroke();
+      }
+
+      ctx.restore();
+
+      // Label pill
       ctx.font = "600 13px Segoe UI, system-ui, sans-serif";
       ctx.textAlign = "center";
       const labelY = hub.y + hub.radius + 26;
       const textW = ctx.measureText(hub.name).width;
-      ctx.fillStyle = "rgba(5, 22, 38, 0.72)";
+      ctx.fillStyle = "rgba(5, 22, 38, 0.76)";
       ctx.beginPath();
       ctx.roundRect(hub.x - textW / 2 - 8, labelY - 12, textW + 16, 18, 6);
       ctx.fill();
       ctx.fillStyle = "#f0f9ff";
       ctx.fillText(hub.name, hub.x, labelY + 1);
 
+      // Reward / Depot text
       if (hub.order) {
         ctx.fillStyle = "#fbbf24";
         ctx.font = "700 13px Segoe UI, system-ui, sans-serif";
         ctx.fillText(`$${hub.order.reward}`, hub.x, hub.y + 5);
       } else if (hub.type === "depot") {
         ctx.fillStyle = "#7dd3fc";
-        ctx.font = "700 12px Segoe UI, system-ui, sans-serif";
-        ctx.fillText("DEPOT", hub.x, hub.y + 5);
+        ctx.font = "700 11px Segoe UI, system-ui, sans-serif";
+        ctx.fillText("DEPOT", hub.x, hub.y + 4);
       }
     }
   }
 
   function drawTrucks() {
-    for (const truck of state.trucks) {
-      const isSelected = truck.id === state.selectedTruckId;
+    for (const ship of state.trucks) {
+      const isSelected = ship.id === state.selectedTruckId;
+      const isMoving = ship.status !== "idle";
 
       ctx.save();
-      ctx.translate(truck.x, truck.y);
-      ctx.rotate(truck.angle);
+      ctx.translate(ship.x, ship.y);
+      ctx.rotate(ship.angle);
 
+      // Selection highlight: pulsing halo + rotating dashed ring
       if (isSelected) {
-        ctx.strokeStyle = "#f8fafc";
-        ctx.lineWidth = 2.5;
+        ctx.save();
+        ctx.fillStyle = "rgba(255, 255, 255, 0.12)";
         ctx.beginPath();
-        ctx.arc(0, 0, 22, 0, Math.PI * 2);
+        ctx.arc(0, 0, 26 + Math.sin(mapTime * 5) * 2, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.rotate(mapTime * 1.8);
+        ctx.strokeStyle = "#f8fafc";
+        ctx.lineWidth = 2.2;
+        ctx.setLineDash([7, 5]);
+        ctx.beginPath();
+        ctx.arc(0, 0, 24, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Animated V-wake when sailing
+      if (isMoving) {
+        ctx.strokeStyle = "rgba(224, 242, 254, 0.42)";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(-16, -4);
+        ctx.lineTo(-34 - Math.sin(mapTime * 12) * 3, -12);
+        ctx.moveTo(-16, 4);
+        ctx.lineTo(-34 - Math.cos(mapTime * 12) * 3, 12);
         ctx.stroke();
       }
 
-      ctx.fillStyle = truck.color;
+      // Hull shadow
+      ctx.fillStyle = "rgba(2, 12, 24, 0.35)";
       ctx.beginPath();
-      ctx.roundRect(-14, -9, 28, 18, 4);
+      ctx.moveTo(22, 2);
+      ctx.lineTo(8, 12);
+      ctx.lineTo(-18, 10);
+      ctx.lineTo(-18, -6);
+      ctx.lineTo(8, -8);
+      ctx.closePath();
       ctx.fill();
 
-      ctx.fillStyle = "#071322";
-      ctx.fillRect(5, -6, 6, 12);
+      // Hull base (pointed bow)
+      ctx.fillStyle = "#1e293b";
+      ctx.strokeStyle = ship.color;
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.moveTo(21, 0);
+      ctx.lineTo(8, 10);
+      ctx.lineTo(-19, 8);
+      ctx.lineTo(-19, -8);
+      ctx.lineTo(8, -10);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      if (ship.shipType === "container") {
+        // Colorful cargo containers on deck
+        const cols = ["#f59e0b", "#38bdf8", "#22c55e", "#f97316"];
+        for (let i = 0; i < 4; i++) {
+          ctx.fillStyle = cols[i];
+          ctx.fillRect(-10 + (i % 2) * 9, -6 + Math.floor(i / 2) * 7, 7, 5);
+        }
+        // Aft bridge
+        ctx.fillStyle = "#f8fafc";
+        ctx.fillRect(-16, -5, 5, 10);
+      } else if (ship.shipType === "tanker") {
+        // Cylindrical deck tanks
+        ctx.fillStyle = "#7dd3fc";
+        for (const tx of [-5, 3, 11]) {
+          ctx.beginPath();
+          ctx.arc(tx, 0, 3.8, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        // Command bridge
+        ctx.fillStyle = "#e2e8f0";
+        ctx.fillRect(-16, -5, 5, 10);
+      } else {
+        // Fast express transport deck
+        ctx.fillStyle = ship.color;
+        ctx.beginPath();
+        ctx.moveTo(15, 0);
+        ctx.lineTo(2, 5.5);
+        ctx.lineTo(-13, 5.5);
+        ctx.lineTo(-13, -5.5);
+        ctx.lineTo(2, -5.5);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = "#0f172a";
+        ctx.fillRect(-2, -3.5, 6, 7);
+      }
 
       ctx.restore();
 
-      ctx.fillStyle = "#cbd5e1";
-      ctx.font = "600 11px Segoe UI, system-ui, sans-serif";
+      // Ship ID badge
+      ctx.font = "700 10px Segoe UI, system-ui, sans-serif";
       ctx.textAlign = "center";
-      ctx.fillText(truck.id, truck.x, truck.y - 18);
+      ctx.fillStyle = "rgba(5, 22, 38, 0.78)";
+      ctx.beginPath();
+      ctx.roundRect(ship.x - 14, ship.y - 28, 28, 13, 4);
+      ctx.fill();
+      ctx.fillStyle = "#f8fafc";
+      ctx.fillText(ship.id, ship.x, ship.y - 18);
     }
   }
 
