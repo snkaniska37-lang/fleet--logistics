@@ -116,10 +116,10 @@
           <p class="menu-kicker">Field Manual</p>
           <h2>How to Command</h2>
           <ul class="instructions-list">
-            <li><strong>Select a Unit:</strong> Click an idle vessel/truck at the Central Depot to select it.</li>
-            <li><strong>Dispatch Cargo:</strong> Click any Port or Hub showing a golden countdown ring and reward value.</li>
-            <li><strong>Beat the Clock:</strong> Deliver orders before their timer rings expire to earn credits.</li>
-            <li><strong>Controls:</strong> Press <code>Space</code> to pause/resume and <code>Esc</code> to deselect a unit.</li>
+            <li><strong>Ship Controls:</strong> Click any ship to select it and view its live speed, fuel, and cargo in the bottom-left panel. Press <code>Esc</code> to deselect or <code>Space</code> to pause/resume.</li>
+            <li><strong>Fuel Usage:</strong> Ships burn fuel based on distance travelled. Each ship needs enough fuel for the full round trip before dispatching. Docked ships refuel at the Central Depot; in Level 2, passing near <code>FUEL</code> buoys also refuels ships.</li>
+            <li><strong>Route Assignment:</strong> With an idle ship selected, click a destination port with a golden order ring to dispatch it along the glowing route line. Red lines warn of invalid assignments (no order, duplicate ship, Depot, or low fuel).</li>
+            <li><strong>Cargo Delivery:</strong> Ships load cargo automatically at the Depot and deliver it on arrival to earn points and advance mission progress. Deliver all required orders before the timer or lives run out!</li>
           </ul>
           <div class="card-actions">
             <button id="backToMenuBtn" class="btn naval-secondary" type="button">Back to Menu</button>
@@ -131,6 +131,7 @@
       <!-- Pause Overlay -->
       <div id="pauseOverlay" class="overlay hidden">
         <div class="card compact">
+          <p class="menu-kicker">Shift Paused</p>
           <h2>Paused</h2>
           <div class="card-actions">
             <button id="resumeBtn" class="btn naval-primary" type="button">Resume</button>
